@@ -1,0 +1,20 @@
+function drawBadge(d,r,x,y){const w=100,hh=120,pel=r.pel||"POPENGUINE",c=PELS[pel],n=edNo(r.ed,pel),i=edI(r.ed,pel),PU=[142,31,142],BL=[30,155,215],GR=[58,169,53],YE=[224,168,0],C4=[PU,BL,GR,[227,6,19]];
+d.setFillColor(255,255,255);d.setDrawColor(190,200,210);d.setLineWidth(.3);d.roundedRect(x,y,w,hh,4,4,"FD");
+d.setFillColor(...BL);d.roundedRect(x+6,y+4,32,6,3,3,"F");d.setFont("helvetica","bold");d.setFontSize(8.5);d.setTextColor(255);d.text(pdfTxt(n?n+"e ÉDITION":"ÉDITION "+r.ed),x+22,y+8.2,{align:"center"});
+d.setTextColor(...PU);d.setFontSize(6.5);d.text(pdfTxt(c.b1),x+6,y+14.5);
+d.setTextColor(...BL);d.setFontSize(18);d.text(pdfTxt(c.b2),x+6,y+22.5);d.setTextColor(...YE);d.setFont("helvetica","bolditalic");d.setFontSize(23);d.text(String(r.ed),x+w-6,y+22.5,{align:"right"});
+d.setFillColor(251,246,226);d.rect(x,y+25,w,38,"F");const lh=32,lw=lh*LOGO_AR;try{if(pel=="POPENGUINE")d.addImage(LOGO,"PNG",x+6,y+28,lw,lh);else embPdf(d,pel,x+6,y+28,lh)}catch(e){embPdf(d,pel,x+6,y+28,lh)}
+let ph=typeof r.photo=="string"&&/^data:image\/jpeg/.test(r.photo);if(ph){try{d.addImage(r.photo,"JPEG",x+w-6-23,y+28.5,23,29.5);d.setDrawColor(190,200,210);d.setLineWidth(.3);d.rect(x+w-6-23,y+28.5,23,29.5)}catch(e){ph=false}}const pw=ph?25:0,cx=x+6+lw+(w-12-lw-pw)/2,mw=w-12-lw-4-pw;d.setFont("helvetica","bold");d.setFontSize(13);d.setTextColor(...PU);const dl_=d.splitTextToSize(pdfTxt(i.dates),mw),th=i.theme?d.splitTextToSize(pdfTxt("« "+i.theme+" »"),mw):[];
+let yy=y+44-(dl_.length*5.5+th.length*3.6)/2+3.5;d.text(dl_,cx,yy,{align:"center"});yy+=dl_.length*5.5+1.5;if(th.length){d.setFont("helvetica","italic");d.setFontSize(7.5);d.setTextColor(74,85,96);d.text(th.slice(0,4),cx,yy,{align:"center"})}
+C4.forEach((c,k)=>{d.setFillColor(...c);d.rect(x+k*w/4,y+63,w/4,2.2,"F")});
+d.setFillColor(...GR);d.roundedRect(x,y+hh-16,w,16,4,4,"F");d.setFillColor(255,255,255);d.rect(x+.2,y+hh-16,w-.4,4,"F");d.setFillColor(...GR);d.rect(x+.2,y+hh-12,w-.4,11.8,"F");
+d.setFont("helvetica","bold");d.setFontSize(15);d.setTextColor(255);d.text(pdfTxt("PÈLERIN"),x+7,y+hh-4.3);d.setFont("courier","bold");d.setFontSize(8.5);d.text(pdfTxt("N° "+r.code),x+w-6,y+hh-4.5,{align:"right"});
+[["PRÉNOM(S)",r.prenom,PU],["NOM",r.nom,BL],["DIOCÈSE",dioOf(r),GR],["PAROISSE",parLab(r),YE]].forEach((f,k)=>{const y2=y+67.5+k*9.8;d.setFillColor(243,246,249);d.roundedRect(x+6,y2,w-12,9.2,1.5,1.5,"F");d.setFillColor(...f[2]);d.rect(x+6,y2,1.4,9.2,"F");
+d.setFont("helvetica","bold");d.setFontSize(5.5);d.setTextColor(91,107,122);d.text(pdfTxt(f[0]),x+10,y2+3);let fs=11,txt=pdfTxt(f[1]);d.setFontSize(fs);d.setTextColor(20,32,43);while(d.getTextWidth(txt)>w-22&&fs>5.5){fs-=.5;d.setFontSize(fs)}while(d.getTextWidth(txt)>w-22&&txt.length>6)txt=txt.slice(0,-2)+"...";d.text(txt,x+10,y2+7.4)})}
+function cardPdf(r){const {jsPDF}=window.jspdf,d=new jsPDF({orientation:"portrait",unit:"mm",format:[100,120]});drawBadge(d,r,0,0);return dl("badge-"+r.code+".pdf",d.output("blob"))}
+function badgesPdf(){const L=fl().filter(r=>r.statut!="annulee");if(!L.length){msg="Aucun badge à générer pour ce filtre.";return draw()}
+const {jsPDF}=window.jspdf,d=new jsPDF({orientation:"portrait",unit:"mm",format:"a4"}),pos=[[5,10],[105,10],[5,150],[105,150]];
+L.forEach((r,i)=>{if(i&&i%4==0)d.addPage();const q=pos[i%4];drawBadge(d,r,q[0],q[1])});
+return dl("badges-"+flt.ed+"-"+(flt.par?slug(pf(flt.par).loc):flt.doy?slug(flt.doy):"toutes-paroisses")+".pdf",d.output("blob"))}
+document.addEventListener("input",e=>{const k=e.target.dataset.k;if(!k)return;D[k]=e.target.type=="checkbox"?e.target.checked:e.target.value;saveDraft();if(k=="dob"&&$("#tr")){const a=age(D.dob,D.ed);$("#tr").innerHTML=D.dob&&a>=0?(PEL=="ENFANTS"?"Âge calculé : <b>"+a+" ans</b>":"Tranche d’âge : <b>"+catL(a)+"</b> ("+a+" ans)"):"Âge calculé automatiquement"}});
+document.addEventListener("change",e=>{const k=e.target.dataset.k;if(!k)return;if(k=="doy"){D.par="";D.ceb=""}if(k=="par"){D.ceb="";if(D.par)D.doy=pf(D.par).d}if(k=="ed")flt.ed=D.ed;if(e.target.dataset.s&&["doy","par","ed","reg"].includes(k))draw()});

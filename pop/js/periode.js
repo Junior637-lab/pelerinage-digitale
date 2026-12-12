@@ -1,0 +1,20 @@
+function metaFix(){META.win=META.win||{};META.pn=META.pn||[];META.pna=META.pna||{};META.pnid=META.pnid||0;META.audit=META.audit||[];slotsFix()}
+const todayStr=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
+const dayDiff=(a,b)=>Math.round((new Date(b+"T00:00:00")-new Date(a+"T00:00:00"))/864e5);
+const winKey=(pel,ed)=>(pel||PEL)+":"+(ed||flt.ed);
+const winOf=(pel,ed)=>META.win[winKey(pel,ed)]||{on:false,start:"",end:""};
+function regState(pel,ed){pel=pel||PEL;ed=ed||flt.ed;const o=META.openP&&META.openP[pel]!==undefined?!!META.openP[pel]:META.open!==false;
+if(!o)return{k:"off",t:"Inscriptions suspendues"};const w=winOf(pel,ed);if(!w.on)return{k:"open",t:"Inscriptions ouvertes"};const t=todayStr();
+if(w.start&&t<w.start){const n=dayDiff(t,w.start);return{k:"soon",t:"Ouverture le "+fd8(w.start)+(n>0?" (dans "+n+" jour"+(n>1?"s":"")+")":""),w}}
+if(w.end&&t>w.end)return{k:"closed",t:"Clôturées depuis le "+fd8(w.end),w};
+const r=w.end?dayDiff(t,w.end):null;return{k:"open",t:"Inscriptions ouvertes"+(w.end?" jusqu’au "+fd8(w.end)+(r===0?" (dernier jour)":r<=7?" (encore "+r+" jour"+(r>1?"s":"")+")":""):""),w}}
+const isOpen=(pel,ed)=>regState(pel,ed).k=="open";
+const rsCls=k=>k=="open"?"b-validee":k=="soon"?"b-en_attente":"b-annulee";
+function closedCard(c,rs){const m={off:"Les inscriptions sont actuellement suspendues par les organisateurs.",soon:"Les inscriptions ouvriront bientôt. "+rs.t+".",closed:"La période d’inscription est terminée. "+rs.t+"."}[rs.k];return`<div class="card"><h2>${rs.k=="soon"?"⏳":"🔒"} Inscriptions non ouvertes</h2><p><b>${esc(c.libelle)}</b></p><p>${m}</p><p class="mu">Pour toute question, contactez le responsable de votre paroisse.</p><div class="row"><button class="btn sec" onclick="nav_('home')">Retour à l’accueil</button></div></div>`}
+function winSet(k,f,v){if(!G("Dates d’inscription"))return;const key=winKey(k),w=META.win[key]=META.win[key]||{on:false,start:"",end:""},old=w[f];w[f]=v;
+if(f=="on"&&v&&!w.start)w.start=todayStr();if(w.start&&w.end&&w.end<w.start){w[f]=old;toast("La date de fin doit être postérieure à la date de début.");return draw()}saveM();draw()}
+function winAll(on){if(!G("Dates d’inscription (tous)"))return;let n=0;PEL_KEYS.forEach(k=>{if(edYears(k).indexOf(+flt.ed)<0)return;const key=winKey(k),w=META.win[key]=META.win[key]||{on:false,start:"",end:""};w.on=on;if(on&&!w.start)w.start=todayStr();n++});saveM();draw();toast(on?"Période activée pour "+n+" pèlerinage(s)":"Période désactivée")}
+function winRow(k){const c=PELS[k],ok=edYears(k).indexOf(+flt.ed)>=0;if(!ok)return`<div class="wr"><b>${c.icone} ${esc(c.libelle)}</b><p class="mu" style="margin:4px 0 0">Pas d’édition ${flt.ed} pour ce pèlerinage (première année : ${c.y0}).</p></div>`;
+const w=winOf(k),rs=regState(k),gen=!(META.openP&&META.openP[k]===false);
+return`<div class="wr"><div class="ch"><b>${c.icone} ${esc(c.libelle)}</b><span class="badge ${rsCls(rs.k)}">${esc(rs.t)}</span></div><label class="ck"><input type="checkbox" ${w.on?"checked":""} onchange="winSet('${k}','on',this.checked)">Activer les dates de début et de fin</label><div class="two"><label>Début d’inscription<input type="date" value="${w.start||""}" ${w.on?"":"disabled"} onchange="winSet('${k}','start',this.value)"></label><label>Fin d’inscription<input type="date" value="${w.end||""}" ${w.on?"":"disabled"} onchange="winSet('${k}','end',this.value)"></label></div><label class="ck"><input type="checkbox" ${gen?"checked":""} onchange="openSet('${k}',this.checked)">Interrupteur général : inscriptions autorisées</label></div>`}
+const winCard=()=>`<div class="card"><h2>📅 Période d’inscription</h2><p class="mu" style="margin-top:0">Édition ${flt.ed}. Avec les dates activées, l’inscription s’ouvre et se ferme toute seule : aucune manipulation le jour J.</p><div class="row" style="margin-top:6px"><button class="btn" onclick="winAll(true)">✅ Activer pour tous les pèlerinages</button><button class="btn sec" onclick="winAll(false)">⛔ Tout désactiver</button></div>${PEL_KEYS.map(winRow).join("")}</div>`;
