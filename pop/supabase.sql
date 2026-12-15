@@ -119,6 +119,8 @@ create table if not exists public.payments (
 );
 
 create index if not exists idx_payments_code on public.payments (code);
+create unique index if not exists idx_payments_one_reversal_per_original
+  on public.payments (rev_id) where rev_id is not null;
 
 create table if not exists public.accounts (
   id text primary key,
@@ -139,9 +141,9 @@ create table if not exists public.audit_log (
   details text not null default ''
 );
 
--- RLS : activez Row Level Security et adaptez selon votre stratégie Supabase Auth.
--- Pour démarrer rapidement avec la clé anon (usage interne avant Auth), vous pouvez
--- activer RLS et ajouter vos politiques ciblées par rôle / paroisse.
+-- RLS stays enabled. Do not add permissive anon policies to personal-data tables.
+-- After this schema, run supabase-security.sql for scoped Supabase Auth policies
+-- and insert-only public registration access.
 alter table public.parishes enable row level security;
 alter table public.ceb enable row level security;
 alter table public.pelerinages_config enable row level security;
@@ -151,9 +153,3 @@ alter table public.pilgrims enable row level security;
 alter table public.payments enable row level security;
 alter table public.accounts enable row level security;
 alter table public.audit_log enable row level security;
-
--- Exemple de politiques permissives de démarrage (À RESTREINDRE en production avec Supabase Auth) :
--- create policy "anon_all_pilgrims" on public.pilgrims for all using (true) with check (true);
--- create policy "anon_all_payments" on public.payments for all using (true) with check (true);
--- create policy "anon_all_config" on public.pelerinages_config for all using (true) with check (true);
--- create policy "anon_all_editions" on public.edition_settings for all using (true) with check (true);

@@ -1,0 +1,2 @@
+﻿const money=n=>Number(n).toLocaleString("fr-FR")+" FCFA",due=r=>((t)=>(+t.badge||0)+(+t.transport||0)+(r.heb?+t.hebergement||0:0)+(r.repas?+t.repas||0:0))(TAR(r.pel||"POPENGUINE"));
+const edSel=()=>`<div class="chip">${PELS[PEL].icone} <b>${esc(PELS[PEL].court)} · ${edNo(+flt.ed)?edL(+flt.ed)+" · ":""}${flt.ed}</b>${isG()?'<button class="lk" onclick="tg(1)">Changer</button>':""}${me&&me!=="all"&&typeof me==="number"?`<span class="mu">· ${esc(pf(me).loc)}</span>`:""}</div>`;

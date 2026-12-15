@@ -1,38 +1,17 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="fr">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#1d4f9f">
-<title>Pèlerinages Digital</title>
-<link rel="manifest" href="manifest.json">
-<link rel="icon" type="image/png" href="assets/logo.png">
-<link rel="stylesheet" href="css/style.css">
-</head>
-<body>
-<script src="js/erreurs.js"></script>
-<div id="shell"><nav id="rail" aria-label="Menu principal"></nav><div id="col"><header><small>NOTRE-DAME DE POPONGUINE · PÈLERINAGE MARIAL</small><h1>Popenguine Digital</h1><p>Inscrivez-vous, suivez votre inscription et récupérez votre badge de pèlerin.</p><div class="hb"><button class="btn gold" onclick="nav_('ins')">📝 S’inscrire</button><button class="btn ghost" onclick="nav_('hist')">📖 Histoire</button></div></header>
-<div id="top"><button onclick="tg()" aria-label="Menu">☰</button><b id="ttl"></b><span id="te" onclick="tg(1)" title="Changer d’édition"></span><button id="qsb" onclick="openQS()" aria-label="Recherche rapide" style="display:none">🔍</button></div><main id="app"><div class="card" style="text-align:center;margin-top:20px"><b style="font-size:18px">Pèlerinages Digital</b><br><span class="mu">Chargement…</span></div></main><footer class="fo">Pèlerinages Digital · Diocèse de Ziguinchor &amp; Casamance<br>Les données sont conservées sur cet appareil — pensez à la sauvegarde (menu « Échanges »)</footer></div></div><div id="ov" onclick="tg(0)"></div><aside id="dw"></aside><div id="qs" role="dialog" aria-label="Recherche rapide"></div>
-<script src="js/images.js"></script>
-<script src="js/donnees.js"></script>
-<script src="js/stockage.js"></script>
-<script src="js/formulaires.js"></script>
-<script src="js/inscription.js"></script>
-<script src="js/badges.js"></script>
-<script src="js/comptes.js"></script>
-<script src="js/graphiques.js"></script>
-<script src="js/pages-gestion.js"></script>
-<script src="js/comptabilite.js"></script>
-<script src="js/pages-documents.js"></script>
-<script src="js/interface.js"></script>
-<script src="js/echanges.js"></script>
-<script src="js/pelerinages.js"></script>
-<script src="js/periode.js"></script>
-<script src="js/paiements.js"></script>
-<script src="js/publication.js"></script>
-<script src="js/supabase.js"></script>
-<script src="js/acces.js"></script>
-<script src="js/application.js"></script>
-<script src="js/demarrage.js"></script>
-</body>
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#1d4f9f">
+    <meta name="description" content="Inscription et gestion des pèlerinages en Casamance.">
+    <title>Pèlerinages Digital</title>
+    <link rel="manifest" href="./manifest.json">
+    <link rel="icon" type="image/png" href="./assets/logo.png">
+    <link rel="stylesheet" href="./css/style.css">
+  </head>
+  <body class="auth-screen">
+    <div id="root"></div>
+    <script type="module" src="./src/main.tsx"></script>
+  </body>
 </html>

@@ -1,0 +1,4 @@
+project_id = "ahlucuqusclmvizncdkn"
+
+[functions.admin-invite-redeem]
+verify_jwt = false

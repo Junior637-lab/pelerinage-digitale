@@ -1,0 +1,16 @@
+# Dependencies
+node_modules/
+
+# Local environment and secrets
+.env
+.env.*
+*.local
+
+# Build and editor output
+dist/
+.DS_Store
+.vscode/
+
+# Caches and logs
+*.log
+.cache/

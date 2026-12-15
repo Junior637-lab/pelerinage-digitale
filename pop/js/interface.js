@@ -3,7 +3,7 @@ const setTh=v=>{TH=v;try{localStorage.setItem(THK,v)}catch(e){}applyTh();draw()}
 const themeH=()=>`<div class="th"><span>Thème</span>${[["auto","Auto"],["light","Clair"],["dark","Sombre"]].map(t=>`<button class="${TH==t[0]?"on":""}" onclick="setTh('${t[0]}')">${t[1]}</button>`).join("")}</div>`;
 applyTh();
 const SHORT={home:"Accueil",hist:"Histoire",ins:"Inscription",cons:"Mon badge",help:"Aide",login:"Connexion",dash:"Tableau",insc:"Pèlerins",badges:"Badges",struct:"Structures",trans:"Transport",pay:"Paiements",cards:"Documents",stats:"Stats",xchg:"Échanges",set:"Réglages"};
-function bnDraw(){const it=me?ADMM.filter(function(m){return me==="all"||!ONLY_ADMIN.includes(m[0])}).concat([["ins","📝"],["help","❓"]]):PUB;
+function bnDraw(it){
 $("#rail").innerHTML='<div class="rl"><img src="'+emb(PEL)+'" alt="Logo"></div>'+it.map(function(m){return'<button class="'+(view==m[0]?"on":"")+'" onclick="nav_(\''+m[0]+'\')" aria-label="'+(SHORT[m[0]]||m[2])+'"><i>'+m[1]+'</i><span>'+(SHORT[m[0]]||m[2])+'</span></button>'}).join("")+'<button onclick="tg(1)" aria-label="Plus d’options"><i>☰</i><span>Plus</span></button>'}
 function openQS(){const q=$("#qs");q.setAttribute("aria-label","Recherche rapide");q.className="on";q.innerHTML=`<div class="qb"><div class="qh"><input id="qi" placeholder="Nom, téléphone ou code…" oninput="qsRes(this.value)" autocomplete="off" aria-label="Rechercher un pèlerin"><button class="lk" onclick="closeQS()">Fermer</button></div><div id="qr"><p class="mu">Tapez au moins 2 lettres.</p></div></div>`;setTimeout(()=>{const i=$("#qi");if(i&&i.focus)i.focus()},60)}
 function closeQS(){const q=$("#qs");q.className="";q.innerHTML="";q.setAttribute("aria-label","Recherche rapide")}

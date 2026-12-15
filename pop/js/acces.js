@@ -1,4 +1,4 @@
-const isG=()=>me==="all";
+﻿const isG=()=>me==="all";
 function logA(act,x){META.audit=META.audit||[];META.audit.push({d:new Date().toISOString(),by:ACT?ACT.nom:"?",a:act,x:x||""});META.audit=META.audit.slice(-100)}
 function G(act){if(!isG()){toast("Action réservée à l’administrateur général");return false}logA(act);return true}
 const vmode=()=>META.vmode==="manual"?"manual":"auto",photoReq=()=>META.photoReq!==false;
@@ -22,4 +22,5 @@ return`<div class="card"><h2>🔐 Validation et sécurité</h2><label style="mar
 <h4 class="sh2">Droits d’accès</h4><div class="tw"><table class="t" style="min-width:520px"><tr><th>Action</th><th>Admin général</th><th>Responsable</th></tr>${rows.map(r=>`<tr><td style="white-space:normal">${r[0]}</td><td>${r[1]?"✅":"⛔"}</td><td>${r[2]?"✅":"⛔"}</td></tr>`).join("")}</table></div>
 <h4 class="sh2">Journal des actions sensibles</h4>${(META.audit||[]).slice(-8).reverse().map(a=>`<div class="pl">${fdt(a.d)} · <b>${esc(a.by)}</b> · ${esc(a.a)}</div>`).join("")||'<p class="mu">Aucune action enregistrée.</p>'}</div>`};
 const esH=()=>{const p=pubOf();return isG()?`<div class="es"><label for="pelsel">Consulter les données de</label><select id="pelsel" onchange="setPel(this.value)">${PEL_KEYS.map(k=>`<option value="${k}" ${PEL==k?"selected":""}>${esc(PELS[k].libelle)}</option>`).join("")}</select><label for="edsel" style="margin-top:8px">Édition</label><select id="edsel" onchange="setEd(this.value)">${ED.map(e=>`<option value="${e[0]}" ${flt.ed==e[0]?"selected":""}>${e[1]}</option>`).join("")}</select><label style="margin-top:8px">🌐 En ligne : ${esc(PELS[p.pel].court)} ${p.ed}</label></div>`:`<div class="es"><label>Pèlerinage en cours</label><div class="pubro">${PELS[PEL].icone} ${esc(PELS[PEL].libelle)}<br>${edNo(+flt.ed)?edL(+flt.ed)+" · ":""}${flt.ed}</div></div>`};
-const PG={home:pHome,ins:ins,cons:cons_,login:()=>pLogin(),dash:pDash,insc:pInsc,badges:pBadges,hist:pHistX,help:pHelp,xchg:pX,struct:pStruct,trans:pTrans,pay:pPay,cards:pCards,stats:pStats,set:pSet};
+const PG={home:pHome,ins:ins,cons:cons_,mes:()=>pMes(),profil:()=>pProfil(),login:()=>pLogin(),dash:pDash,insc:pInsc,badges:pBadges,hist:pHistX,help:pHelp,xchg:pX,struct:pStruct,trans:pTrans,pay:pPay,cards:pCards,stats:pStats,set:pSet};
+

@@ -1,4 +1,4 @@
-const CACHE = "pop-digital-v2";
+const CACHE = "pelerinages-digital-react-v10";
 const ASSETS = [
   "./",
   "./index.html",
@@ -7,28 +7,6 @@ const ASSETS = [
   "./assets/vierge.jpg",
   "./assets/eglise.jpg",
   "./assets/logo.png",
-  "./js/erreurs.js",
-  "./js/images.js",
-  "./js/donnees.js",
-  "./js/stockage.js",
-  "./js/formulaires.js",
-  "./js/inscription.js",
-  "./js/badges.js",
-  "./js/comptes.js",
-  "./js/graphiques.js",
-  "./js/pages-gestion.js",
-  "./js/comptabilite.js",
-  "./js/pages-documents.js",
-  "./js/interface.js",
-  "./js/echanges.js",
-  "./js/pelerinages.js",
-  "./js/periode.js",
-  "./js/paiements.js",
-  "./js/publication.js",
-  "./js/supabase.js",
-  "./js/acces.js",
-  "./js/application.js",
-  "./js/demarrage.js"
 ];
 
 self.addEventListener("install", e => {
