@@ -258,51 +258,9 @@ $$;
 revoke all on function public.ensure_pelerin_profile(text,text,text,text) from public, anon;
 grant execute on function public.ensure_pelerin_profile(text,text,text,text) to authenticated;
 
--- One-time bootstrap: allows the FIRST admin account only when no active admin exists.
--- This avoids invitation flow while keeping admin creation controlled.
-create or replace function public.bootstrap_first_admin(p_display_name text default null)
-returns public.staff_profiles
-language plpgsql security definer set search_path = ''
-as $
-declare
-  v_uid uuid := auth.uid();
-  v_email text;
-  v_name text;
-  v_row public.staff_profiles;
-  v_admin_exists boolean;
-begin
-  if v_uid is null then
-    raise exception 'Connexion requise.';
-  end if;
-
-  select exists (
-    select 1 from public.staff_profiles where role = 'admin' and status = 'active'
-  ) into v_admin_exists;
-
-  if v_admin_exists then
-    raise exception 'Un administrateur existe déjà. Demandez à un administrateur de vous attribuer le rôle.';
-  end if;
-
-  select email into v_email from auth.users where id = v_uid;
-  v_name := nullif(trim(coalesce(p_display_name, v_email, 'Administrateur')), '');
-
-  insert into public.staff_profiles as sp (user_id, display_name, email, role, parish_id, status)
-  values (v_uid, v_name, v_email, 'admin', null, 'active')
-  on conflict (user_id) do update set
-    display_name = coalesce(excluded.display_name, sp.display_name),
-    email = coalesce(excluded.email, sp.email),
-    role = 'admin',
-    parish_id = null,
-    status = 'active',
-    updated_at = now()
-  returning * into v_row;
-
-  return v_row;
-end;
-$;
-
-revoke all on function public.bootstrap_first_admin(text) from public, anon;
-grant execute on function public.bootstrap_first_admin(text) to authenticated;
+-- Remove the earlier authenticated bootstrap RPC. The first admin must be
+-- created through the allowlisted, service-role-only Edge Function above.
+drop function if exists public.bootstrap_first_admin(text);
 
 -- Disable insecure old RPC if it exists.
 revoke all on function public.claim_auth_role(text, text) from public, anon, authenticated;
@@ -349,7 +307,7 @@ create policy authenticated_submit_own_pending
           select 1
           from public.staff_profiles sp
           where sp.user_id = (select auth.uid())
-            and sp.role = 'pelerin'
+            and sp.role in ('admin', 'paroisse', 'responsable_ceb', 'pelerin')
             and sp.status = 'active'
         )
         and exists (

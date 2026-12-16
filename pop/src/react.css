@@ -71,6 +71,59 @@
 }
 .react-topline span:last-child { text-align: right; }
 .react-main { min-height: calc(100vh - 150px); }
+.react-management-layout {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  min-height: calc(100vh - 150px);
+}
+.react-management-sidebar {
+  position: sticky;
+  top: 67px;
+  align-self: start;
+  display: flex;
+  max-height: calc(100vh - 67px);
+  min-height: calc(100vh - 150px);
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+  padding: 22px 14px;
+  border-right: 1px solid var(--bd);
+  background: var(--card);
+}
+.react-management-label {
+  padding: 0 10px;
+  color: var(--mu);
+  font-size: 10px;
+  font-weight: 850;
+  letter-spacing: .12em;
+}
+.react-management-sidebar nav { display: grid; gap: 4px; }
+.react-management-sidebar nav a,
+.react-management-site-link,
+.react-management-logout {
+  padding: 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--tx);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.react-management-sidebar nav a:hover,
+.react-management-sidebar nav a.active {
+  background: var(--pr2);
+  color: var(--pr);
+}
+.react-management-site-link { border-top: 1px solid var(--bd); border-radius: 0; padding-top: 14px; }
+.react-management-logout { color: var(--er); }
+.react-management-main { min-width: 0; }
+.react-management-main .react-content { width: min(1260px, 100%); }
+.react-file-button { position: relative; overflow: hidden; }
+.react-file-button input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .react-footer {
   display: flex;
   justify-content: space-between;
@@ -180,8 +233,10 @@
 .react-list-card, .react-badge-row { display: flex; align-items: center; justify-content: space-between; gap: 15px; }
 .react-list-card h2, .react-list-card p { margin: 5px 0; }
 .react-status { display: inline-flex; align-items: center; padding: 5px 9px; border-radius: 999px; background: var(--wa); color: #fff; font-size: 11px; font-weight: 800; white-space: nowrap; }
-.react-status.validee { background: var(--ok); }
-.react-status.annulee { background: var(--ko); }
+.react-status.validee, .react-status.valide { background: var(--ok); }
+.react-status.annulee, .react-status.annule, .react-status.refuse { background: var(--ko); }
+.react-status.a_corriger { background: #a56a13; }
+.react-status.verifie_ceb { background: var(--pr); }
 .react-stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 11px; margin: 14px 0; }
 .react-stat { display: grid; gap: 6px; padding: 17px; border: 1px solid var(--bd); border-radius: 12px; background: var(--card); }
 .react-stat span { color: var(--mu); font-size: 12px; }
@@ -206,14 +261,53 @@
 .react-meter-row > div { height: 10px; overflow: hidden; border-radius: 99px; background: var(--pr2); }
 .react-meter-row i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--pr), var(--gold)); }
 .react-meter-row b { text-align: right; }
+.react-dashboard-chart {
+  display: grid;
+  grid-template-columns: repeat(14, minmax(24px, 1fr));
+  align-items: end;
+  gap: 7px;
+  min-height: 150px;
+  padding: 18px 4px 2px;
+}
+.react-dashboard-chart-day {
+  display: grid;
+  min-width: 0;
+  height: 128px;
+  grid-template-rows: 16px 1fr 20px;
+  justify-items: center;
+  gap: 4px;
+  color: var(--mu);
+  font-size: 10px;
+}
+.react-dashboard-chart-day span { color: var(--tx); font-weight: 750; }
+.react-dashboard-chart-day > div { display: flex; width: min(100%, 28px); height: 100%; align-items: end; overflow: hidden; border-radius: 5px 5px 0 0; background: var(--pr2); }
+.react-dashboard-chart-day i { display: block; width: 100%; min-height: 0; border-radius: 5px 5px 0 0; background: linear-gradient(180deg, var(--gold), var(--pr)); }
+.react-dashboard-chart-day small { font-size: 9px; white-space: nowrap; }
 .react-parish-card { display: grid; gap: 4px; padding: 12px; border: 1px solid var(--bd); border-radius: 10px; background: var(--card); }
 .react-parish-card span, .react-parish-card small { color: var(--mu); font-size: 12px; }
 .react-parish-card strong { color: var(--pr); font-size: 13px; }
+.react-audit-event { padding: 12px 0; border-top: 1px solid var(--bd); }
+.react-audit-event summary { display: flex; justify-content: space-between; gap: 12px; cursor: pointer; }
+.react-audit-event time { flex: 0 0 auto; color: var(--mu); font-size: 12px; }
+.react-audit-event pre { max-height: 260px; overflow: auto; padding: 12px; border-radius: 8px; background: var(--pr2); font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .react-faq summary { cursor: pointer; font-weight: 750; }
 .react-faq p { margin-bottom: 0; color: var(--mu); }
 
 @media (max-width: 860px) {
   .react-header { flex-wrap: wrap; }
+  .react-management-layout { grid-template-columns: minmax(0, 1fr); }
+  .react-management-sidebar {
+    position: static;
+    max-height: none;
+    min-height: auto;
+    gap: 8px;
+    padding: 12px 16px;
+    border-right: 0;
+    border-bottom: 1px solid var(--bd);
+  }
+  .react-management-sidebar nav { display: flex; flex-wrap: wrap; }
+  .react-management-sidebar nav a { padding: 8px 10px; }
+  .react-management-site-link { border-top: 0; padding-top: 8px; }
   .react-menu-toggle { display: block; margin-left: auto; padding: 6px 10px; border: 1px solid rgba(255,255,255,.35); border-radius: 8px; background: transparent; color: #fff; font-size: 20px; }
   .react-nav { display: none; flex: 1 0 100%; align-items: stretch; flex-direction: column; padding: 8px 0 2px; }
   .react-nav.open { display: flex; }
@@ -229,6 +323,8 @@
   .react-form-row, .react-choice-grid { grid-template-columns: 1fr; }
   .react-stat-grid { grid-template-columns: 1fr 1fr; }
   .react-admin-row { align-items: flex-start; flex-direction: column; }
+  .react-dashboard-chart { gap: 2px; padding-inline: 0; }
+  .react-dashboard-chart-day { font-size: 9px; }
   .react-admin-row .react-actions { flex-wrap: wrap; }
   .react-team-row { align-items: stretch; flex-direction: column; }
   .react-topline { align-items: flex-start; flex-direction: column; }

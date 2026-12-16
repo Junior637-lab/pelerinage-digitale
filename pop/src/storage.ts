@@ -3,6 +3,8 @@ import { DEFAULT_META, type LocalMeta, type PilgrimRecord } from "./domain";
 const PILGRIMS_KEY = "pop_prod1";
 const META_KEY = "pop_meta2";
 const THEME_KEY = "pop_theme";
+const DRAFT_KEY = "pop_reg_draft_v1";
+const DEMO_KEY = "pop_demo_mode";
 
 function parseStored<T>(key: string, fallback: T): T {
   try {
@@ -33,6 +35,8 @@ export function readMeta(): LocalMeta {
       const saved = Array.isArray(stored.pn) ? stored.pn.find((number) => number.id === slot.id) : undefined;
       return saved ? { ...slot, ...saved } : slot;
     }),
+    pnlog: Array.isArray(stored.pnlog) ? stored.pnlog.slice(-30) : [],
+    pnlast: stored.pnlast && typeof stored.pnlast === "object" ? stored.pnlast as LocalMeta["pnlast"] : {},
     dn: Number(stored.dn) || 0,
   };
 }
@@ -51,4 +55,28 @@ export function readTheme(): string {
 
 export function writeTheme(theme: string): void {
   localStorage.setItem(THEME_KEY, theme);
+}
+
+export function readDraft<T>(fallback: T): T {
+  return parseStored<T>(DRAFT_KEY, fallback);
+}
+
+export function writeDraft<T>(value: T): void {
+  localStorage.setItem(DRAFT_KEY, JSON.stringify(value));
+}
+
+export function clearDraft(): void {
+  localStorage.removeItem(DRAFT_KEY);
+}
+
+export function readDemoMode(): boolean {
+  try {
+    return localStorage.getItem(DEMO_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function writeDemoMode(value: boolean): void {
+  localStorage.setItem(DEMO_KEY, value ? "1" : "0");
 }

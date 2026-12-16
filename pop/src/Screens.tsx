@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
 import type { ReactNode } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   calculateAge,
   formatMoney,
@@ -10,20 +10,29 @@ import {
   PARISHES,
   PILGRIMAGES,
   type AccountProfile,
+  type CebRecord,
   type LocalMeta,
   type PaymentRecord,
   type PilgrimRecord,
   type PilgrimageKey,
   type RegistrationStatus,
 } from "./domain";
-import { fromSupabaseRecord, useApp, type StaffProfile } from "./AppContext";
+import { fromSupabaseRecord, toPaymentRecord, useApp, type StaffProfile } from "./AppContext";
 import { supabaseClient } from "./supabaseClient";
+import { readDraft, writeDraft, clearDraft } from "./storage";
 
 type Notice = { kind: "ok" | "error" | "info"; text: string };
 type RegistrationWindow = { open: boolean; message: string };
 
+function booleanSettings(value: unknown): Record<string, boolean> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean"),
+  );
+}
+
 function registrationWindow(meta: LocalMeta, pilgrimage: PilgrimageKey, year: number): RegistrationWindow {
-  const allowed = meta.openP?.[pilgrimage] ?? meta.open !== false;
+  const allowed = meta.openP?.[pilgrimage] ?? (meta.open !== false);
   if (!allowed) return { open: false, message: "Les inscriptions sont suspendues par les organisateurs." };
   const windowKey = `${pilgrimage}:${year}`;
   const period = meta.win?.[windowKey];
@@ -44,13 +53,26 @@ function NoticeBox({ notice }: { notice: Notice | null }) {
   return <div className={`react-notice ${notice.kind}`} role={notice.kind === "error" ? "alert" : "status"}>{notice.text}</div>;
 }
 
+function canonicalStatus(status: RegistrationStatus): RegistrationStatus {
+  if (status === "en_attente") return "soumis";
+  if (status === "validee") return "valide";
+  if (status === "annulee") return "annule";
+  return status;
+}
+
+function isCancelled(status: RegistrationStatus): boolean {
+  return canonicalStatus(status) === "annule";
+}
+
 function Card({ children, className = "", onClick }: { children: ReactNode; className?: string; onClick?: () => void }) {
   return <section className={`card ${className}`} onClick={onClick}>{children}</section>;
 }
 
 function roleHome(user: AccountProfile | null): string {
-  if (user?.role === "admin" || user?.role === "paroisse") return "/admin";
-  if (user?.role === "pelerin") return "/espace";
+  if (user?.role === "admin" || user?.role === "paroisse") return "/admin/dashboard";
+  if (user?.role === "responsable_ceb") {
+    return user.status === "pending" ? "/responsable/activation" : "/responsable/dashboard";
+  }
   return "/";
 }
 
@@ -58,8 +80,9 @@ function requestedPath(state: unknown): string | null {
   if (!state || typeof state !== "object") return null;
   const from = (state as { from?: { pathname?: unknown } }).from;
   const pathname = from?.pathname;
+  const search = (from as { search?: unknown } | undefined)?.search;
   return typeof pathname === "string" && pathname.startsWith("/") && !pathname.startsWith("//")
-    ? pathname
+    ? `${pathname}${typeof search === "string" ? search : ""}`
     : null;
 }
 
@@ -72,13 +95,20 @@ function loginDestination(state: unknown, user: AccountProfile): string {
   } catch {
     destination = null;
   }
+  if (destination) {
+    if (user.role === "admin" && !destination.startsWith("/admin")) destination = null;
+    else if (user.role === "responsable_ceb" && !destination.startsWith("/responsable")) destination = null;
+    else if (user.role === "pelerin" && destination !== "/pelerin/inscription") destination = null;
+  }
   return destination || roleHome(user);
 }
 
 export function HomePage() {
   const navigate = useNavigate();
-  const { publishedEdition, user } = useApp();
-  const item = publishedEdition ? PILGRIMAGES[publishedEdition.pel] : null;
+  const { publishedEdition, activeCampaign, user } = useApp();
+  const currentPel = activeCampaign?.pel || publishedEdition?.pel;
+  const currentEd = activeCampaign?.edition_year || publishedEdition?.ed;
+  const item = currentPel ? PILGRIMAGES[currentPel] : null;
   return (
     <div className="react-page">
       <section className="react-welcome">
@@ -87,10 +117,11 @@ export function HomePage() {
           <h1>Bienvenue dans la plateforme des pèlerinages</h1>
           <p>Un seul espace pour découvrir les pèlerinages, préparer votre participation et suivre vos démarches.</p>
           <div className="react-actions">
-            <button className="btn gold" onClick={() => navigate("/inscription")}>📝 S’inscrire</button>
+            <button className="btn gold" onClick={() => navigate(user?.role === "pelerin" ? "/pelerin/inscription" : "/inscription")}>📝 S’inscrire</button>
             <button className="btn ghost" onClick={() => navigate("/pelerinages")}>Découvrir les pèlerinages</button>
             {!user && <button className="btn ghost" onClick={() => navigate("/connexion")}>Connexion</button>}
-            {user && <button className="btn ghost" onClick={() => navigate(roleHome(user))}>Mon espace</button>}
+            {user?.role === "pelerin" && <button className="btn ghost" onClick={() => navigate("/pelerin/dashboard")}>Mon suivi</button>}
+            {user && user.role !== "pelerin" && <button className="btn ghost" onClick={() => navigate(roleHome(user))}>Mon espace</button>}
           </div>
         </div>
         <div className="react-welcome-mark" aria-hidden="true">✝</div>
@@ -99,10 +130,10 @@ export function HomePage() {
         <Card className="react-current-event">
           <div>
             <span className="react-eyebrow">PÈLERINAGE À L’AFFICHE</span>
-            <h2>{item ? `${item.icon} ${item.name}` : "Aucun pèlerinage publié"}</h2>
-            <p className="mu">{item ? `${item.place} · édition ${publishedEdition?.ed}` : "L’administrateur doit d’abord publier une édition pour ouvrir les inscriptions."}</p>
+            <h2>{activeCampaign ? `${item?.icon || "⛪"} ${activeCampaign.title}` : item ? `${item.icon} ${item.name}` : "Aucun pèlerinage ouvert"}</h2>
+            <p className="mu">{activeCampaign ? `${item?.place || "Popenguine"} · édition ${currentEd} · Inscriptions ouvertes` : item ? `${item.place} · édition ${currentEd}` : "L’administrateur doit d’abord ouvrir une campagne pour autoriser les inscriptions."}</p>
           </div>
-          <button className="btn" onClick={() => navigate("/inscription")}>Préparer mon inscription</button>
+          <button className="btn" onClick={() => navigate(user?.role === "pelerin" ? "/pelerin/inscription" : "/inscription")}>Préparer mon inscription</button>
         </Card>
         <div className="react-grid">
           {Object.values(PILGRIMAGES).map((pilgrimage) => (
@@ -152,11 +183,14 @@ export function AuthPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const {
-    user, signIn, signUpPilgrim, startGoogle, authMessage, setAuthMessage,
+    user, signIn, signUpPilgrim, signUpAdmin, signUpResponsable, startGoogle, authMessage, setAuthMessage,
     passwordRecoveryMode, requestPasswordReset, updatePassword,
   } = useApp();
   const [tab, setTab] = useState<"login" | "signup">("login");
-  const [accountType, setAccountType] = useState<"pelerin" | "admin">("pelerin");
+  const [accountType, setAccountType] = useState<"pelerin" | "responsable_ceb" | "admin">("pelerin");
+  const [respParishId, setRespParishId] = useState("");
+  const [respCustomCeb, setRespCustomCeb] = useState("");
+  const [respMotif, setRespMotif] = useState("");
   const [formError, setFormError] = useState("");
   const [success, setSuccess] = useState("");
   const [busy, setBusy] = useState(false);
@@ -193,10 +227,6 @@ export function AuthPage() {
     event.preventDefault();
     setFormError("");
     setSuccess("");
-    if (accountType === "admin") {
-      setFormError("Le premier administrateur doit être créé avec Google et autorisé côté Supabase.");
-      return;
-    }
     if (password.length < 8) {
       setFormError("Le mot de passe doit contenir au moins 8 caractères.");
       return;
@@ -215,7 +245,21 @@ export function AuthPage() {
     }
     setBusy(true);
     try {
-      const message = await signUpPilgrim({ prenom, nom, email, phone, password });
+      const message = accountType === "admin"
+        ? await signUpAdmin({ prenom, nom, email, phone, password })
+        : accountType === "responsable_ceb"
+          ? await signUpResponsable({
+              prenom,
+              nom,
+              email,
+              phone,
+              password,
+              parishId: respParishId ? Number(respParishId) : null,
+              cebId: null,
+              cebName: respCustomCeb.trim(),
+              motif: respMotif.trim(),
+            })
+          : await signUpPilgrim({ prenom, nom, email, phone, password });
       setSuccess(message);
       setTab("login");
       setPassword("");
@@ -319,24 +363,55 @@ export function AuthPage() {
             <label>Mot de passe<input type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
             <button className="btn react-full" disabled={busy}>{busy ? "Connexion…" : "Se connecter"}</button>
             <button type="button" className="react-text-button" disabled={busy} onClick={() => void sendPasswordReset()}>Mot de passe oublié ?</button>
-            <button type="button" className="react-text-button" onClick={() => navigate("/suivi")}>Suivre une inscription avec son code</button>
           </form>
         ) : (
           <form onSubmit={submitSignup} className="react-form">
             <h2>Créer un compte</h2>
             <div className="react-choice-grid">
-              <button type="button" className={accountType === "pelerin" ? "selected" : ""} onClick={() => setAccountType("pelerin")}>🕊️ <b>Compte pèlerin</b><small>Inscription et suivi de dossier</small></button>
-              <button type="button" className={accountType === "admin" ? "selected" : ""} onClick={() => setAccountType("admin")}>🛡️ <b>Compte administrateur</b><small>Accès protégé au tableau de bord</small></button>
+              <button type="button" className={accountType === "pelerin" ? "selected" : ""} onClick={() => setAccountType("pelerin")}>🕊️ <b>Compte pèlerin</b><small>Inscription et suivi</small></button>
+              <button type="button" className={accountType === "responsable_ceb" ? "selected" : ""} onClick={() => setAccountType("responsable_ceb")}>🔑 <b>Responsable de CEB</b><small>Validation & gestion CEB</small></button>
+              <button type="button" className={accountType === "admin" ? "selected" : ""} onClick={() => setAccountType("admin")}>🛡️ <b>Administrateur</b><small>Accès protégé</small></button>
             </div>
-            {accountType === "admin" ? (
-              <div className="react-admin-signup">
-                <p>La création administrateur est protégée par une autorisation définie côté serveur. Un compte Google vérifié et configuré par l’administrateur du projet Supabase est requis.</p>
-                <button type="button" className="btn google react-full" onClick={() => void google("admin")} disabled={busy}>Créer le compte administrateur avec Google</button>
+            {accountType === "responsable_ceb" && (
+              <div className="react-notice info">
+                Votre compte sera créé avec le statut <b>« En attente de validation »</b>. L’administrateur vérifiera votre demande et vous transmettra une clé d’accès unique.
               </div>
-            ) : (
-              <>
-                <button type="button" className="btn google react-full" onClick={() => void google("pelerin")} disabled={busy}>Créer un compte pèlerin avec Google</button>
-                <div className="react-divider"><span>ou avec e-mail</span></div>
+            )}
+            {accountType === "admin" && (
+              <div className="react-notice info">
+                Création simplifiée du compte <b>Administrateur</b> (strictement limitée à <b>3 administrateurs maximum</b> sur la plateforme).
+              </div>
+            )}
+            <>
+                {accountType === "pelerin" && (
+                  <>
+                    <button type="button" className="btn google react-full" onClick={() => void google("pelerin")} disabled={busy}>Créer un compte pèlerin avec Google</button>
+                    <div className="react-divider"><span>ou avec e-mail</span></div>
+                  </>
+                )}
+                {accountType === "responsable_ceb" && (
+                  <>
+                    <div className="react-form-row">
+                      <label>Paroisse de la CEB *
+                        <select required value={respParishId} onChange={(e) => setRespParishId(e.target.value)}>
+                          <option value="">Choisir une paroisse</option>
+                          {PARISHES.map((p) => <option key={p.id} value={p.id}>{p.name} — {p.locality}</option>)}
+                        </select>
+                      </label>
+                      <label>Nom de votre CEB *
+                        <input
+                          required
+                          value={respCustomCeb}
+                          onChange={(e) => setRespCustomCeb(e.target.value)}
+                          placeholder="Saisissez votre CEB (ex : Saint Michel)"
+                        />
+                      </label>
+                    </div>
+                    <label>Fonction / Motif de la demande
+                      <input value={respMotif} onChange={(e) => setRespMotif(e.target.value)} placeholder="Ex : Responsable désigné de la CEB" />
+                    </label>
+                  </>
+                )}
                 <div className="react-form-row">
                   <label>Prénom<input autoComplete="given-name" required value={prenom} onChange={(event) => setPrenom(event.target.value)} /></label>
                   <label>Nom<input autoComplete="family-name" required value={nom} onChange={(event) => setNom(event.target.value)} /></label>
@@ -346,9 +421,8 @@ export function AuthPage() {
                 <label>Mot de passe<input type="password" autoComplete="new-password" minLength={8} required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
                 <label>Confirmer le mot de passe<input type="password" autoComplete="new-password" required value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} /></label>
                 <label className="react-check"><input type="checkbox" checked={acceptedTerms} onChange={(event) => setAcceptedTerms(event.target.checked)} /> J’accepte les conditions d’utilisation et le traitement des données pour la gestion du pèlerinage.</label>
-                <button className="btn react-full" disabled={busy}>{busy ? "Création…" : "Créer mon compte pèlerin"}</button>
+                <button className="btn react-full" disabled={busy}>{busy ? "Création…" : accountType === "admin" ? "Créer mon compte administrateur" : accountType === "responsable_ceb" ? "Envoyer ma demande de compte responsable" : "Créer mon compte pèlerin"}</button>
               </>
-            )}
           </form>
         )}
       </Card>
@@ -379,6 +453,7 @@ function recordPayload(record: PilgrimRecord) {
     loc: record.loc || "",
     email: record.email || "",
     parish_id: record.par,
+    ceb_id: record.cebId || null,
     ceb: record.ceb || "",
     groupe: record.groupe || "",
     transport: record.transport,
@@ -410,34 +485,50 @@ export function RegistrationPage() {
   const { user, publishedEdition, meta, records, setRecords } = useApp();
   const pilgrimage = publishedEdition?.pel || "POPENGUINE";
   const year = publishedEdition?.ed || new Date().getFullYear();
-  const [form, setForm] = useState({
+  const item = PILGRIMAGES[pilgrimage];
+  const draft = readDraft<any>({});
+  const [step, setStep] = useState<number>(Number(draft.step) || 0);
+  type RegForm = {
+    prenom: string; nom: string; dob: string; sexe: "" | "M" | "F"; tel: string; email: string;
+    parish: string; transport: "bus" | "bateau"; emergency: string; emergencyPhone: string;
+    guardian: string; guardianPhone: string; consent: boolean; mode: string; reference: string;
+    guardianRelation: string; guardianSignature: string; accompanying: string; accompanyingPhone: string;
+    photo: string; address: string; whatsapp: string; payerNumber: string; numberId: string;
+    group: string; deanery: string; ceb: string; cebId: string; hebergement: boolean; repas: boolean; mobility: boolean;
+    allergies: string; treatment: string; emergencySecond: string; piece: string; pieceNumber: string;
+  };
+  const [form, setForm] = useState<RegForm>({
     prenom: "", nom: "", dob: "", sexe: "" as "" | "M" | "F", tel: "", email: user?.email || "",
     parish: "", transport: "bus" as "bus" | "bateau", emergency: "", emergencyPhone: "",
     guardian: "", guardianPhone: "", consent: false, mode: "especes", reference: "",
     guardianRelation: "", guardianSignature: "", accompanying: "", accompanyingPhone: "",
     photo: "", address: "", whatsapp: "", payerNumber: "", numberId: "",
-    group: "", deanery: "", ceb: "", hebergement: false, repas: false, mobility: false,
+    group: "", deanery: "", ceb: "", cebId: "", hebergement: false, repas: false, mobility: false,
     allergies: "", treatment: "", emergencySecond: "", piece: "", pieceNumber: "",
+    ...((draft.form && typeof draft.form === "object" ? draft.form : {}) as Partial<RegForm>),
   });
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [created, setCreated] = useState<PilgrimRecord | null>(null);
   const [offlineRecord, setOfflineRecord] = useState<PilgrimRecord | null>(null);
   const [offlineMessage, setOfflineMessage] = useState("");
+  const [cebs, setCebs] = useState<CebRecord[]>([]);
+  const [cebLoading, setCebLoading] = useState(false);
+  const [cebError, setCebError] = useState("");
   const tariff = meta.tarP[pilgrimage] || meta.tar;
   const price = (Number(tariff.badge) || 0) + (Number(tariff.transport) || 0) +
     (Number(tariff.hebergement) || 0) + (Number(tariff.repas) || 0);
   const age = calculateAge(form.dob, year);
-  const item = PILGRIMAGES[pilgrimage];
   const hasPublishedEdition = Boolean(publishedEdition && year >= item.firstYear);
   const requiredPhoto = meta.photoReq !== false;
+  const identityRequired = pilgrimage === "POPENGUINE" && form.transport === "bateau";
   const admission = registrationWindow(meta, pilgrimage, year);
   const isPaymentNumberAvailable = (number: LocalMeta["pn"][number], mode: string) =>
     number.op === mode &&
     isValidSenegalPhone(number.num) &&
     !number.manual &&
     (!number.cap || records
-      .filter((record) => record.dpay?.numberId === number.id && record.dpay.status !== "rej" && record.statut !== "annulee")
+      .filter((record) => record.dpay?.numberId === number.id && record.dpay.status !== "rej" && !isCancelled(record.statut))
       .reduce((sum, record) => sum + (record.dpay?.amount || 0), 0) + price <= number.cap);
   const availablePaymentNumbers = meta.pn.filter((number) => isPaymentNumberAvailable(number, form.mode));
   const update = (key: keyof typeof form, value: string | boolean) => setForm((current) => ({ ...current, [key]: value }));
@@ -446,12 +537,39 @@ export function RegistrationPage() {
     setForm((current) => ({ ...current, mode, numberId: number ? String(number.id) : "" }));
   };
 
+  useEffect(() => { writeDraft({ step, form }); }, [step, form]);
+  useEffect(() => {
+    let active = true;
+    setCebs([]);
+    setCebError("");
+    if (!form.parish) return () => { active = false; };
+    if (!supabaseClient) {
+      setCebError("Supabase n'est pas configur?; les CEB disponibles ne peuvent pas ?tre charg?es.");
+      return () => { active = false; };
+    }
+    setCebLoading(true);
+    void (async () => {
+      try {
+        const { data, error } = await supabaseClient.from("ceb")
+          .select("id,parish_id,nom,is_active")
+          .eq("parish_id", Number(form.parish))
+          .eq("is_active", true)
+          .order("nom");
+        if (!active) return;
+        if (error) { setCebError(`Chargement des CEB impossible : ${error.message}`); return; }
+        setCebs((data || []) as CebRecord[]);
+      } catch (error) {
+        if (active) setCebError(error instanceof Error ? `Chargement des CEB impossible : ${error.message}` : "Chargement des CEB impossible.");
+      } finally {
+        if (active) setCebLoading(false);
+      }
+    })();
+    return () => { active = false; };
+  }, [form.parish]);
+
   async function choosePhoto(file: File | undefined) {
     if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      setNotice({ kind: "error", text: "Choisissez un fichier image valide." });
-      return;
-    }
+    if (!file.type.startsWith("image/")) { setNotice({ kind: "error", text: "Choisissez un fichier image valide." }); return; }
     const image = new Image();
     const source = URL.createObjectURL(file);
     image.onload = () => {
@@ -460,156 +578,111 @@ export function RegistrationPage() {
       canvas.width = Math.round(image.width * scale);
       canvas.height = Math.round(image.height * scale);
       const context = canvas.getContext("2d");
-      if (!context) {
-        URL.revokeObjectURL(source);
-        setNotice({ kind: "error", text: "Impossible de traiter cette photo." });
-        return;
-      }
+      if (!context) { URL.revokeObjectURL(source); setNotice({ kind: "error", text: "Impossible de traiter cette photo." }); return; }
       context.drawImage(image, 0, 0, canvas.width, canvas.height);
       update("photo", canvas.toDataURL("image/jpeg", 0.72));
       URL.revokeObjectURL(source);
     };
-    image.onerror = () => {
-      URL.revokeObjectURL(source);
-      setNotice({ kind: "error", text: "Impossible de lire cette image." });
-    };
+    image.onerror = () => { URL.revokeObjectURL(source); setNotice({ kind: "error", text: "Impossible de lire cette image." }); };
     image.src = source;
   }
+
+  const steps = [
+    { t: "Identit?", k: "id" },
+    { t: "Paroisse & contact", k: "par" },
+    { t: "Transport & sant?", k: "tr" },
+    ...(age !== null && age < 18 ? [{ t: "Autorisation parentale", k: "auth" }] : []),
+    { t: "Photo & pi?ce", k: "photo" },
+    { t: "Paiement & confirmation", k: "pay" },
+  ];
+  const pos = Math.min(step, steps.length - 1);
+
+  function validateStep(index: number): string | null {
+    const key = steps[index]?.k;
+    if (key === "id") {
+      if (!form.prenom.trim() || !form.nom.trim()) return "Le pr?nom et le nom sont obligatoires.";
+      if (!form.dob) return "La date de naissance est obligatoire.";
+      if (age !== null && (age < 0 || age > 110 || (pilgrimage === "ENFANTS" && (age < 5 || age > 18)))) {
+        return pilgrimage === "ENFANTS" ? "Le p?lerinage des enfants accueille les participants de 5 ? 18 ans." : "La date de naissance n?est pas valide.";
+      }
+      if (!isValidSenegalPhone(form.tel)) return "Saisissez un num?ro de t?l?phone s?n?galais valide.";
+    }
+    if (key === "par") {
+      if (!form.parish) return "Choisissez votre paroisse.";
+      if (!form.cebId || !cebs.some((ceb) => ceb.id === Number(form.cebId))) return "Choisissez une CEB active d?finie par l?administrateur.";
+      if (!isValidSenegalPhone(form.emergencyPhone)) return "Le num?ro du contact d'urgence est obligatoire et doit ?tre valide.";
+      if (!form.emergency.trim()) return "Le nom du contact d'urgence est obligatoire.";
+    }
+    if (key === "tr") {
+      // optional fields
+    }
+    if (key === "auth") {
+      if (!form.guardian.trim() || !isValidSenegalPhone(form.guardianPhone) || !form.guardianRelation || !form.consent || !form.guardianSignature.trim()) {
+        return "Pour un mineur, les coordonn?es, le lien, la signature du repr?sentant l?gal et son accord sont obligatoires.";
+      }
+      if ((age ?? 99) < 12 && (!form.accompanying.trim() || !isValidSenegalPhone(form.accompanyingPhone))) {
+        return "Un adulte accompagnateur avec un num?ro valide est obligatoire pour un enfant de moins de 12 ans.";
+      }
+      const signature = form.guardianSignature.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+      const guardian = form.guardian.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+      if (!signature.includes(guardian)) return "La signature ?lectronique doit contenir le nom du repr?sentant l?gal.";
+    }
+    if (key === "photo") {
+      if (requiredPhoto && !form.photo) return "La photo est requise pour le badge de p?lerin.";
+      if (identityRequired && (!form.piece || !form.pieceNumber.trim())) return "Pour le trajet en bateau vers Popenguine, le type et le num?ro de la pi?ce d?identit? sont obligatoires.";
+    }
+    if (key === "pay") {
+      if (price > 0 && form.mode !== "especes" && !/^[A-Za-z0-9._-]{6,40}$/.test(form.reference.trim())) return "Saisissez une r?f?rence de paiement valide (6 ? 40 caract?res).";
+      const selectedNumber = availablePaymentNumbers.find((number) => number.id === Number(form.numberId));
+      if (price > 0 && form.mode !== "especes" && !selectedNumber) return `Aucun num?ro ${form.mode === "wave" ? "Wave" : "Orange Money"} disponible. Contactez votre responsable.`;
+      if (price > 0 && form.mode !== "especes" && !isValidSenegalPhone(form.payerNumber)) return "Saisissez le num?ro de t?l?phone utilis? pour payer.";
+    }
+    return null;
+  }
+
+  function nextStep() {
+    const err = validateStep(pos);
+    if (err) { setNotice({ kind: "error", text: err }); return; }
+    setNotice(null);
+    setStep((s) => Math.min(s + 1, steps.length - 1));
+  }
+  function prevStep() { setNotice(null); setStep((s) => Math.max(0, s - 1)); }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setNotice(null);
-    if (user?.role !== "pelerin") {
-      setNotice({ kind: "error", text: "Connectez-vous avec un compte pèlerin avant de vous inscrire." });
+    for (let i = 0; i < steps.length; i++) {
+      const err = validateStep(i);
+      if (err) { setStep(i); setNotice({ kind: "error", text: err }); return; }
+    }
+    if (!user) {
+      setNotice({ kind: "error", text: "Connectez-vous avant de vous inscrire." });
       navigate("/connexion", { state: { from: { pathname: "/inscription" } } });
       return;
     }
-    if (!hasPublishedEdition || !publishedEdition) {
-      setNotice({ kind: "error", text: "Aucune édition n’est publiée par l’administrateur pour le moment." });
-      return;
-    }
-    if (!supabaseClient) {
-      setNotice({ kind: "error", text: "Supabase n’est pas configuré. L’inscription n’a pas été enregistrée." });
-      return;
-    }
-    if (!admission.open) {
-      setNotice({ kind: "error", text: admission.message });
-      return;
-    }
-    if (!isValidSenegalPhone(form.tel)) {
-      setNotice({ kind: "error", text: "Saisissez un numéro de téléphone sénégalais valide." });
-      return;
-    }
-    if (!isValidSenegalPhone(form.emergencyPhone)) {
-      setNotice({ kind: "error", text: "Le numéro du contact d’urgence est obligatoire et doit être valide." });
-      return;
-    }
-    if (age !== null && (age < 0 || age > 110 || (pilgrimage === "ENFANTS" && (age < 5 || age > 18)))) {
-      setNotice({
-        kind: "error",
-        text: pilgrimage === "ENFANTS"
-          ? "Le pèlerinage des enfants accueille les participants de 5 à 18 ans."
-          : "La date de naissance n’est pas valide.",
-      });
-      return;
-    }
-    if (!form.parish) {
-      setNotice({ kind: "error", text: "Choisissez votre paroisse." });
-      return;
-    }
-    if (age !== null && age < 18) {
-      if (!form.guardian.trim() || !isValidSenegalPhone(form.guardianPhone) || !form.guardianRelation || !form.consent || !form.guardianSignature.trim()) {
-        setNotice({ kind: "error", text: "Pour un mineur, les coordonnées, le lien et la signature du représentant légal ainsi que son accord sont obligatoires." });
-        return;
-      }
-      if (age < 12 && (!form.accompanying.trim() || !isValidSenegalPhone(form.accompanyingPhone))) {
-        setNotice({ kind: "error", text: "Un adulte accompagnateur avec un numéro valide est obligatoire pour un enfant de moins de 12 ans." });
-        return;
-      }
-      const signature = form.guardianSignature.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-      const guardian = form.guardian.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-      if (!signature.includes(guardian)) {
-        setNotice({ kind: "error", text: "La signature électronique doit contenir le nom du représentant légal." });
-        return;
-      }
-    }
-    if (requiredPhoto && !form.photo) {
-      setNotice({ kind: "error", text: "La photo est requise pour le badge de pèlerin." });
-      return;
-    }
-    if (price > 0 && form.mode !== "especes" && !/^[A-Za-z0-9._-]{6,40}$/.test(form.reference.trim())) {
-      setNotice({ kind: "error", text: "Saisissez une référence de paiement valide (6 à 40 caractères)." });
-      return;
-    }
-    const selectedNumber = availablePaymentNumbers.find((number) => number.id === Number(form.numberId));
-    if (price > 0 && form.mode !== "especes" && !selectedNumber) {
-      setNotice({ kind: "error", text: `Aucun numéro ${form.mode === "wave" ? "Wave" : "Orange Money"} disponible. Contactez votre responsable.` });
-      return;
-    }
-    if (price > 0 && form.mode !== "especes" && !isValidSenegalPhone(form.payerNumber)) {
-      setNotice({ kind: "error", text: "Saisissez le numéro de téléphone utilisé pour payer." });
-      return;
-    }
+    if (!hasPublishedEdition || !publishedEdition) { setNotice({ kind: "error", text: "Aucune ?dition n?est publi?e par l?administrateur pour le moment." }); return; }
+    if (!supabaseClient) { setNotice({ kind: "error", text: "Supabase n?est pas configur?. L?inscription n?a pas ?t? enregistr?e." }); return; }
+    if (!admission.open) { setNotice({ kind: "error", text: admission.message }); return; }
 
     const parishId = Number(form.parish);
+    const selectedNumber = availablePaymentNumbers.find((number) => number.id === Number(form.numberId));
     const record: PilgrimRecord = {
       code: randomCode(pilgrimage, year),
-      pel: pilgrimage,
-      ed: year,
-      nom: form.nom.trim().toLocaleUpperCase("fr-FR"),
-      prenom: form.prenom.trim(),
-      dob: form.dob,
-      tel: normalizePhone(form.tel),
-      par: parishId,
-      sexe: form.sexe,
-      statut: "en_attente",
+      pel: pilgrimage, ed: year,
+      nom: form.nom.trim().toLocaleUpperCase("fr-FR"), prenom: form.prenom.trim(),
+      dob: form.dob, tel: normalizePhone(form.tel), par: parishId, cebId: Number(form.cebId),
+      sexe: form.sexe, statut: "soumis",
       transport: item.transport === "bus" ? "bus" : form.transport,
-      paiement: form.mode,
-      at: new Date().toISOString(),
-      uid: user.id,
-      email: form.email.trim().toLowerCase(),
-      loc: form.address.trim(),
+      paiement: form.mode, at: new Date().toISOString(), uid: user.id,
+      email: form.email.trim().toLowerCase(), loc: form.address.trim(),
       wa: form.whatsapp ? normalizePhone(form.whatsapp) : undefined,
-      ceb: form.ceb.trim() || undefined,
-      groupe: form.group.trim() || undefined,
-      heb: form.hebergement,
-      repas: form.repas,
-      mob: form.mobility,
-      allerg: form.allergies.trim() || undefined,
-      trait: form.treatment.trim() || undefined,
-      cu: form.emergency.trim(),
-      cutel: normalizePhone(form.emergencyPhone),
-      cu2: form.emergencySecond.trim() || undefined,
-      piece: form.piece || undefined,
-      piecen: form.pieceNumber.trim() || undefined,
-      photo: form.photo || undefined,
-      ...(age !== null && age < 18
-        ? {
-            tut: {
-              nom: form.guardian.trim(),
-              tel: normalizePhone(form.guardianPhone),
-              lien: form.guardianRelation,
-              consent: form.consent,
-              sign: form.guardianSignature.trim(),
-              acc: form.accompanying.trim(),
-              accTel: normalizePhone(form.accompanyingPhone),
-            },
-          }
-        : {}),
-      ...(price > 0 && form.mode !== "especes"
-        ? {
-            dpay: {
-              mode: form.mode === "orange_money" ? "orange_money" as const : "wave" as const,
-              ref: form.reference.trim(),
-              payer: normalizePhone(form.payerNumber),
-              amount: price,
-              numberId: selectedNumber?.id || 0,
-              number: selectedNumber?.num || "",
-              date: new Date().toISOString(),
-              status: "pend" as const,
-            },
-          }
-        : {}),
+      ceb: cebs.find((ceb) => ceb.id === Number(form.cebId))?.nom,
+      groupe: form.group.trim() || undefined, heb: form.hebergement, repas: form.repas, mob: form.mobility,
+      allerg: form.allergies.trim() || undefined, trait: form.treatment.trim() || undefined,
+      cu: form.emergency.trim(), cutel: normalizePhone(form.emergencyPhone), cu2: form.emergencySecond.trim() || undefined,
+      piece: form.piece || undefined, piecen: form.pieceNumber.trim() || undefined, photo: form.photo || undefined,
+      ...(age !== null && age < 18 ? { tut: { nom: form.guardian.trim(), tel: normalizePhone(form.guardianPhone), lien: form.guardianRelation, consent: form.consent, sign: form.guardianSignature.trim(), acc: form.accompanying.trim(), accTel: normalizePhone(form.accompanyingPhone) } } : {}),
+      ...(price > 0 && form.mode !== "especes" ? { dpay: { mode: form.mode === "orange_money" ? "orange_money" as const : "wave" as const, ref: form.reference.trim(), payer: normalizePhone(form.payerNumber), amount: price, numberId: selectedNumber?.id || 0, number: selectedNumber?.num || "", date: new Date().toISOString(), status: "pend" as const } } : {}),
     };
 
     setBusy(true);
@@ -619,18 +692,12 @@ export function RegistrationPage() {
       setRecords((current) => [...current.filter((saved) => saved.code !== record.code), { ...record, remoteSync: "sent" }]);
       setCreated({ ...record, remoteSync: "sent" });
       setOfflineRecord(null);
-      setNotice({ kind: "ok", text: "Inscription transmise à Supabase. Conservez votre code pour le suivi." });
+      clearDraft();
+      setNotice({ kind: "ok", text: "Inscription transmise ? Supabase. Conservez votre code pour le suivi." });
     } catch (error) {
       setOfflineRecord(record);
-      setNotice({
-        kind: "error",
-        text: error instanceof Error
-          ? `Supabase n’a pas accepté l’inscription : ${error.message}. Le dossier n’est pas encore sauvegardé.`
-          : "Supabase n’a pas accepté l’inscription.",
-      });
-    } finally {
-      setBusy(false);
-    }
+      setNotice({ kind: "error", text: error instanceof Error ? `Supabase n?a pas accept? l?inscription : ${error.message}. Le dossier n?est pas encore sauvegard?.` : "Supabase n?a pas accept? l?inscription." });
+    } finally { setBusy(false); }
   }
 
   function saveOffline() {
@@ -639,44 +706,35 @@ export function RegistrationPage() {
     setRecords((current) => [...current.filter((saved) => saved.code !== localRecord.code), localRecord]);
     setCreated(localRecord);
     setOfflineRecord(null);
-    setNotice({ kind: "info", text: "Le dossier est conservé sur cet appareil, mais n’a pas été transmis à Supabase." });
+    clearDraft();
+    setNotice({ kind: "info", text: "Le dossier est conserv? sur cet appareil, mais n?a pas ?t? transmis ? Supabase." });
   }
 
   async function prepareOfflineMessage() {
     if (!created) return;
     const bytes = new TextEncoder().encode(JSON.stringify({ v: 1, t: Date.now(), recs: [created] }));
-    let binary = "";
-    bytes.forEach((byte) => { binary += String.fromCharCode(byte); });
+    let binary = ""; bytes.forEach((byte) => { binary += String.fromCharCode(byte); });
     const message = `POPDIG1:${btoa(binary)}`;
     setOfflineMessage(message);
-    try {
-      await navigator.clipboard.writeText(message);
-      setNotice({ kind: "ok", text: "Message d’échange copié. Envoyez-le à votre responsable paroissial." });
-    } catch (error) {
-      setNotice({
-        kind: "info",
-        text: error instanceof Error
-          ? `Sélectionnez puis copiez le message ci-dessous : ${error.message}`
-          : "Sélectionnez puis copiez le message ci-dessous.",
-      });
-    }
+    try { await navigator.clipboard.writeText(message); setNotice({ kind: "ok", text: "Message d?change copi?. Envoyez-le ? votre responsable paroissial." }); }
+    catch (error) { setNotice({ kind: "info", text: error instanceof Error ? `S?lectionnez puis copiez le message ci-dessous : ${error.message}` : "S?lectionnez puis copiez le message ci-dessous." }); }
   }
 
   if (created) {
     return (
       <div className="react-page react-content">
         <Card className="react-success-card">
-          <span className="react-success-icon">✓</span>
-          <h1>Inscription enregistrée</h1>
-          <p>{created.remoteSync === "sent" ? "Votre dossier a été envoyé au serveur Supabase." : "Dossier conservé uniquement sur cet appareil; il reste à transmettre à Supabase."}</p>
+          <span className="react-success-icon">?</span>
+          <h1>Inscription enregistr?e</h1>
+          <p>{created.remoteSync === "sent" ? "Votre dossier a ?t? envoy? au serveur Supabase." : "Dossier conserv? uniquement sur cet appareil; il reste ? transmettre ? Supabase."}</p>
           <div className="react-code">{created.code}</div>
-          <p className="mu">Conservez ce code et le téléphone fourni pour consulter votre dossier.</p>
+          <p className="mu">Conservez ce code et le t?l?phone fourni pour consulter votre dossier.</p>
           <div className="react-actions">
             <button className="btn" onClick={() => navigate(`/suivi?code=${encodeURIComponent(created.code)}`)}>Suivre mon inscription</button>
-            {created.remoteSync === "pending" && <button className="btn sec" onClick={() => void prepareOfflineMessage()}>Préparer un message pour mon responsable</button>}
-            <button className="btn sec" onClick={() => setCreated(null)}>Nouvelle inscription</button>
+            {created.remoteSync === "pending" && <button className="btn sec" onClick={() => void prepareOfflineMessage()}>Pr?parer un message pour mon responsable</button>}
+            <button className="btn sec" onClick={() => { setCreated(null); setStep(0); }}>Nouvelle inscription</button>
           </div>
-          {offlineMessage && <label className="react-form">Message d’échange<textarea rows={4} readOnly value={offlineMessage} onFocus={(event) => event.target.select()} /></label>}
+          {offlineMessage && <label className="react-form">Message d?change<textarea rows={4} readOnly value={offlineMessage} onFocus={(event) => event.target.select()} /></label>}
         </Card>
       </div>
     );
@@ -685,99 +743,136 @@ export function RegistrationPage() {
   if (!hasPublishedEdition || !publishedEdition) {
     return (
       <div className="react-page react-content">
-        <PageTitle eyebrow="INSCRIPTION" title="Inscription non ouverte" detail="L’accès au formulaire dépend de l’édition publiée par l’administrateur." />
-        <Card><h2>Aucun pèlerinage n’est encore défini</h2><p className="mu">Un administrateur doit choisir et publier un pèlerinage et son édition avant que les comptes pèlerins puissent s’inscrire.</p><button className="btn sec" onClick={() => navigate("/")}>Retour à l’accueil</button></Card>
+        <PageTitle eyebrow="INSCRIPTION" title="Inscription non ouverte" detail="L?acc?s au formulaire d?pend de l?dition publi?e par l?administrateur." />
+        <Card><h2>Aucun p?lerinage n?est encore d?fini</h2><p className="mu">Un administrateur doit choisir et publier un p?lerinage et son ?dition avant que les comptes p?lerins puissent s'inscrire.</p><button className="btn sec" onClick={() => navigate("/")}>Retour ? l?accueil</button></Card>
       </div>
     );
   }
 
   return (
     <div className="react-page react-content">
-      <PageTitle eyebrow="FORMULAIRE D’INSCRIPTION" title="Préparer votre pèlerinage" detail="Les champs marqués d’un astérisque sont obligatoires. Votre dossier est envoyé directement à Supabase." />
+      <PageTitle eyebrow="FORMULAIRE D?INSCRIPTION" title="Pr?parer votre p?lerinage" detail="Parcours guid?, ?tape par ?tape. Votre brouillon'est enregistr? automatiquement sur cet appareil." />
       <Card className="react-form-card">
+        <div className="chip">{item.icon} <b>{item.name}</b> ? ?dition {year}</div>
+        <div className="react-steps-bar" aria-label="Progression de l'inscription">
+          {steps.map((s, i) => <div key={s.k} className={`react-step-pill ${i === pos ? "active" : i < pos ? "done" : ""}`}>{i + 1}. {s.t}</div>)}
+        </div>
+        <p className="mu">?tape {pos + 1} sur {steps.length}</p>
         <NoticeBox notice={notice} />
         {!admission.open && <NoticeBox notice={{ kind: "error", text: admission.message }} />}
         <form className="react-form" onSubmit={(event) => void submit(event)}>
-          <div className="react-subsection"><h3>Pèlerinage publié par l’administration</h3><p><b>{item.name}</b> · {item.place} · édition {year}</p></div>
-          <div className="react-form-row">
-            <label>Prénom *<input autoComplete="given-name" required value={form.prenom} onChange={(event) => update("prenom", event.target.value)} /></label>
-            <label>Nom *<input autoComplete="family-name" required value={form.nom} onChange={(event) => update("nom", event.target.value)} /></label>
-          </div>
-          <div className="react-form-row">
-            <label>Date de naissance *<input type="date" required value={form.dob} onChange={(event) => update("dob", event.target.value)} /></label>
-            <label>Sexe<select value={form.sexe} onChange={(event) => update("sexe", event.target.value)}><option value="">Non précisé</option><option value="F">Féminin</option><option value="M">Masculin</option></select></label>
-          </div>
-          {age !== null && <p className="mu">Âge à l’édition {year} : {age} ans</p>}
-          <div className="react-form-row">
-            <label>Téléphone *<input type="tel" autoComplete="tel" required value={form.tel} onChange={(event) => update("tel", event.target.value)} placeholder="77 123 45 67" /></label>
-            <label>E-mail<input type="email" autoComplete="email" value={form.email} onChange={(event) => update("email", event.target.value)} /></label>
-          </div>
-          <label>WhatsApp (facultatif)<input type="tel" value={form.whatsapp} onChange={(event) => update("whatsapp", event.target.value)} /></label>
-          <label>Paroisse *<select required value={form.parish} onChange={(event) => update("parish", event.target.value)}><option value="">Choisir une paroisse</option>{PARISHES.map((parish) => <option key={parish.id} value={parish.id}>{parish.name} — {parish.locality}</option>)}</select></label>
-          <label>Quartier ou adresse<input value={form.address} onChange={(event) => update("address", event.target.value)} /></label>
-          {pilgrimage === "POPENGUINE" && <div className="react-form-row">
-            <label>Doyenné
+          {steps[pos].k === "id" && <>
+            <div className="react-form-row">
+              <label>Pr?nom *<input autoComplete="given-name" required value={form.prenom} onChange={(event) => update("prenom", event.target.value)} /></label>
+              <label>Nom *<input autoComplete="family-name" required value={form.nom} onChange={(event) => update("nom", event.target.value)} /></label>
+            </div>
+            <div className="react-form-row">
+              <label>Date de naissance *<input type="date" required value={form.dob} onChange={(event) => update("dob", event.target.value)} /></label>
+              <label>Sexe<select value={form.sexe} onChange={(event) => update("sexe", event.target.value)}><option value="">Non pr?cis?</option><option value="F">F?minin</option><option value="M">Masculin</option></select></label>
+            </div>
+            {age !== null && <p className="mu">?ge ? l'?dition {year} : {age} ans</p>}
+            <div className="react-form-row">
+              <label>T?l?phone *<input type="tel" autoComplete="tel" required value={form.tel} onChange={(event) => update("tel", event.target.value)} placeholder="77 123 45 67" /></label>
+              <label>E-mail<input type="email" autoComplete="email" value={form.email} onChange={(event) => update("email", event.target.value)} /></label>
+            </div>
+            <label>WhatsApp (facultatif)<input type="tel" value={form.whatsapp} onChange={(event) => update("whatsapp", event.target.value)} /></label>
+          </>}
+
+          {steps[pos].k === "par" && <>
+            <label>Paroisse *<select required value={form.parish} onChange={(event) => setForm((current) => ({ ...current, parish: event.target.value, ceb: "", cebId: "" }))}><option value="">Choisir une paroisse</option>{PARISHES.map((parish) => <option key={parish.id} value={parish.id}>{parish.name} ? {parish.locality}</option>)}</select></label>
+            <label>Quartier ou adresse<input value={form.address} onChange={(event) => update("address", event.target.value)} /></label>
+            {pilgrimage === "POPENGUINE" && <label>Doyenn?
               <select value={form.deanery} onChange={(event) => update("deanery", event.target.value)}>
                 <option value="">Choisir</option>{Array.from(new Set(PARISHES.map((parish) => parish.deanery))).map((deanery) => <option key={deanery}>{deanery}</option>)}
               </select>
+            </label>}
+            <label>CEB *
+              <select required disabled={!form.parish || cebLoading || !cebs.length} value={form.cebId} onChange={(event) => {
+                const selected = cebs.find((ceb) => ceb.id === Number(event.target.value));
+                setForm((current) => ({ ...current, cebId: event.target.value, ceb: selected?.nom || "" }));
+              }}>
+                <option value="">{cebLoading ? "Chargement des CEB?" : "Choisir une CEB active"}</option>
+                {cebs.map((ceb) => <option key={ceb.id} value={ceb.id}>{ceb.nom}</option>)}
+              </select>
             </label>
-            <label>CEB (facultatif)<input value={form.ceb} onChange={(event) => update("ceb", event.target.value)} /></label>
-          </div>}
-          <label>Groupe, mouvement ou association (facultatif)<input value={form.group} onChange={(event) => update("group", event.target.value)} /></label>
-          <h3>Transport et contact d’urgence</h3>
-          {item.transport !== "bus" && <label>Transport<select value={form.transport} onChange={(event) => update("transport", event.target.value)}><option value="bus">Bus</option><option value="bateau">Bateau</option></select></label>}
-          <div className="react-check-list">
-            <label className="react-check"><input type="checkbox" checked={form.hebergement} onChange={(event) => update("hebergement", event.target.checked)} /> J’ai besoin d’hébergement</label>
-            <label className="react-check"><input type="checkbox" checked={form.repas} onChange={(event) => update("repas", event.target.checked)} /> J’ai besoin de repas</label>
-            <label className="react-check"><input type="checkbox" checked={form.mobility} onChange={(event) => update("mobility", event.target.checked)} /> Je demande une assistance à la mobilité</label>
-          </div>
-          <div className="react-form-row">
-            <label>Nom du contact d’urgence *<input required value={form.emergency} onChange={(event) => update("emergency", event.target.value)} /></label>
-            <label>Téléphone d’urgence *<input type="tel" required value={form.emergencyPhone} onChange={(event) => update("emergencyPhone", event.target.value)} placeholder="77 123 45 67" /></label>
-          </div>
-          <label>Second contact d’urgence (facultatif)<input value={form.emergencySecond} onChange={(event) => update("emergencySecond", event.target.value)} /></label>
-          <div className="react-form-row">
-            <label>Allergies (facultatif)<input value={form.allergies} onChange={(event) => update("allergies", event.target.value)} /></label>
-            <label>Traitement ou indication utile (facultatif)<input value={form.treatment} onChange={(event) => update("treatment", event.target.value)} /></label>
-          </div>
-          {age !== null && age < 18 && (
+            {cebError && <p className="react-notice error" role="alert">{cebError}</p>}
+            {form.parish && !cebLoading && !cebError && !cebs.length && <p className="react-notice info" role="status">Aucune CEB active n'est encore d?finie pour cette paroisse. Contactez l'administrateur.</p>}
+            <label>Groupe, mouvement ou association (facultatif)<input value={form.group} onChange={(event) => update("group", event.target.value)} /></label>
+            <div className="react-form-row">
+              <label>Nom du contact d'urgence *<input required value={form.emergency} onChange={(event) => update("emergency", event.target.value)} /></label>
+              <label>T?l?phone d'urgence *<input type="tel" required value={form.emergencyPhone} onChange={(event) => update("emergencyPhone", event.target.value)} placeholder="77 123 45 67" /></label>
+            </div>
+            <label>Second contact d'urgence (facultatif)<input value={form.emergencySecond} onChange={(event) => update("emergencySecond", event.target.value)} /></label>
+          </>}
+
+          {steps[pos].k === "tr" && <>
+            <h3>Transport et besoins</h3>
+            {item.transport !== "bus" && <label>Transport<select value={form.transport} onChange={(event) => update("transport", event.target.value)}><option value="bus">Bus</option><option value="bateau">Bateau</option></select></label>}
+            {item.transport === "bus" && <p className="mu">Transport : bus (impos? pour ce p?lerinage).</p>}
+            <div className="react-check-list">
+              <label className="react-check"><input type="checkbox" checked={form.hebergement} onChange={(event) => update("hebergement", event.target.checked)} /> J?ai besoin d?h?bergement</label>
+              <label className="react-check"><input type="checkbox" checked={form.repas} onChange={(event) => update("repas", event.target.checked)} /> J?ai besoin de repas</label>
+              <label className="react-check"><input type="checkbox" checked={form.mobility} onChange={(event) => update("mobility", event.target.checked)} /> Je demande une assistance ? la mobilit?</label>
+            </div>
+            <div className="react-form-row">
+              <label>Allergies (facultatif)<input value={form.allergies} onChange={(event) => update("allergies", event.target.value)} /></label>
+              <label>Traitement ou indication utile (facultatif)<input value={form.treatment} onChange={(event) => update("treatment", event.target.value)} /></label>
+            </div>
+          </>}
+
+          {steps[pos].k === "auth" && <>
             <div className="react-subsection">
               <h3>Autorisation parentale</h3>
-              <label>Nom du parent ou représentant légal *<input required value={form.guardian} onChange={(event) => update("guardian", event.target.value)} /></label>
-              <label>Téléphone du représentant légal *<input type="tel" required value={form.guardianPhone} onChange={(event) => update("guardianPhone", event.target.value)} /></label>
-              <label>Lien avec le pèlerin<select required value={form.guardianRelation} onChange={(event) => update("guardianRelation", event.target.value)}><option value="">Choisir</option><option value="pere">Père</option><option value="mere">Mère</option><option value="tuteur">Tuteur légal</option><option value="autre">Autre représentant légal</option></select></label>
-              {age < 12 && <div className="react-form-row">
+              <p className="mu">Pour les mineurs, l?autorisation du parent ou tuteur est obligatoire. Une fiche d?autorisation en PDF sera disponible apr?s l?inscription.</p>
+              <label>Nom du parent ou repr?sentant l?gal *<input required value={form.guardian} onChange={(event) => update("guardian", event.target.value)} /></label>
+              <label>T?l?phone du repr?sentant l?gal *<input type="tel" required value={form.guardianPhone} onChange={(event) => update("guardianPhone", event.target.value)} /></label>
+              <label>Lien avec le p?lerin<select required value={form.guardianRelation} onChange={(event) => update("guardianRelation", event.target.value)}><option value="">Choisir</option><option value="pere">P?re</option><option value="mere">M?re</option><option value="tuteur">Tuteur l?gal</option><option value="autre">Autre repr?sentant l?gal</option></select></label>
+              {(age ?? 99) < 12 && <div className="react-form-row">
                 <label>Adulte accompagnateur *<input required value={form.accompanying} onChange={(event) => update("accompanying", event.target.value)} /></label>
-                <label>Téléphone de l’accompagnateur *<input required type="tel" value={form.accompanyingPhone} onChange={(event) => update("accompanyingPhone", event.target.value)} /></label>
+                <label>T?l?phone de l?accompagnateur *<input required type="tel" value={form.accompanyingPhone} onChange={(event) => update("accompanyingPhone", event.target.value)} /></label>
               </div>}
-              <label className="react-check"><input type="checkbox" checked={form.consent} onChange={(event) => update("consent", event.target.checked)} /> J’autorise la participation au pèlerinage.</label>
-              <label>Signature électronique (saisissez le nom du représentant légal) *<input required value={form.guardianSignature} onChange={(event) => update("guardianSignature", event.target.value)} /></label>
+              <label className="react-check"><input type="checkbox" checked={form.consent} onChange={(event) => update("consent", event.target.checked)} /> J?autorise la participation au p?lerinage.</label>
+              <label>Signature ?lectronique (saisissez le nom du repr?sentant l?gal) *<input required value={form.guardianSignature} onChange={(event) => update("guardianSignature", event.target.value)} /></label>
             </div>
-          )}
-          {requiredPhoto && <label>Photo pour le badge *<input type="file" accept="image/*" capture="user" required={!form.photo} onChange={(event) => void choosePhoto(event.target.files?.[0])} />{form.photo && <img className="react-photo-preview" src={form.photo} alt="Aperçu de la photo d’inscription" />}</label>}
-          <div className="react-form-row">
-            <label>Pièce d’identité (facultatif)<select value={form.piece} onChange={(event) => update("piece", event.target.value)}><option value="">Non renseignée</option><option value="cni">Carte nationale d’identité</option><option value="passeport">Passeport</option><option value="autre">Autre</option></select></label>
-            <label>Numéro de pièce (facultatif)<input value={form.pieceNumber} onChange={(event) => update("pieceNumber", event.target.value)} /></label>
-          </div>
-          {price > 0 && (
-            <div className="react-subsection">
+          </>}
+
+          {steps[pos].k === "photo" && <>
+            {requiredPhoto && <label>Photo pour le badge *<input type="file" accept="image/*" capture="user" onChange={(event) => void choosePhoto(event.target.files?.[0])} />{form.photo && <img className="react-photo-preview" src={form.photo} alt="Aper?u de la photo d?inscription" />}</label>}
+            <div className="react-form-row">
+              <label>Pi?ce d?identit? {identityRequired ? "*" : "(facultatif)"}<select required={identityRequired} value={form.piece} onChange={(event) => update("piece", event.target.value)}><option value="">Choisir un document</option><option value="cni">Carte nationale d?identit?</option><option value="passeport">Passeport</option><option value="autre">Autre</option></select></label>
+              <label>Num?ro de pi?ce {identityRequired ? "*" : "(facultatif)"}<input required={identityRequired} value={form.pieceNumber} onChange={(event) => update("pieceNumber", event.target.value)} /></label>
+            </div>
+            {identityRequired && <p className="mu">La pi?ce d?identit? est obligatoire pour le transport en bateau (Popenguine).</p>}
+          </>}
+
+          {steps[pos].k === "pay" && <>
+            {price > 0 && <div className="react-subsection">
               <h3>Paiement</h3>
-              <p>Montant calculé : <b>{formatMoney(price)}</b></p>
-              <label>Moyen de paiement<select value={form.mode} onChange={(event) => changePaymentMode(event.target.value)}><option value="especes">Espèces / auprès de la paroisse</option><option value="wave" disabled={!meta.pn.some((number) => number.op === "wave" && number.num && !number.manual)}>Wave</option><option value="orange_money" disabled={!meta.pn.some((number) => number.op === "orange_money" && number.num && !number.manual)}>Orange Money</option></select></label>
+              <p>Montant calcul? : <b>{formatMoney(price)}</b></p>
+              <label>Moyen de paiement<select value={form.mode} onChange={(event) => changePaymentMode(event.target.value)}><option value="especes">Esp?ces / aupr?s de la paroisse</option><option value="wave" disabled={!meta.pn.some((number) => number.op === "wave" && number.num && !number.manual)}>Wave</option><option value="orange_money" disabled={!meta.pn.some((number) => number.op === "orange_money" && number.num && !number.manual)}>Orange Money</option></select></label>
               {form.mode !== "especes" && <>
                 <div className="react-payment-number">
                   {availablePaymentNumbers.length > 0 ? <>
-                    <label>Numéro bénéficiaire<select value={form.numberId} onChange={(event) => update("numberId", event.target.value)}>{availablePaymentNumbers.map((number) => <option key={number.id} value={number.id}>{formatPhone(number.num)}{number.label ? ` — ${number.label}` : ""}</option>)}</select></label>
-                    <p>Envoyez <b>{formatMoney(price)}</b> au numéro sélectionné via {form.mode === "wave" ? "Wave" : "Orange Money"}.</p>
-                  </> : <p>Aucun numéro {form.mode === "wave" ? "Wave" : "Orange Money"} n’est actuellement disponible.</p>}
+                    <label>Num?ro b?n?ficiaire<select value={form.numberId} onChange={(event) => update("numberId", event.target.value)}>{availablePaymentNumbers.map((number) => <option key={number.id} value={number.id}>{formatPhone(number.num)}{number.label ? ` ? ${number.label}` : ""}</option>)}</select></label>
+                    <p>Envoyez <b>{formatMoney(price)}</b> au num?ro s?lectionn? via {form.mode === "wave" ? "Wave" : "Orange Money"}.</p>
+                  </> : <p>Aucun num?ro {form.mode === "wave" ? "Wave" : "Orange Money"} n?est actuellement disponible.</p>}
                 </div>
-                <label>Numéro utilisé pour le paiement *<input type="tel" required value={form.payerNumber} onChange={(event) => update("payerNumber", event.target.value)} /></label>
-                <label>Référence de transaction *<input required value={form.reference} onChange={(event) => update("reference", event.target.value)} /></label>
+                <label>Num?ro utilis? pour le paiement *<input type="tel" required value={form.payerNumber} onChange={(event) => update("payerNumber", event.target.value)} /></label>
+                <label>R?f?rence de transaction *<input required value={form.reference} onChange={(event) => update("reference", event.target.value)} /></label>
               </>}
-              <p className="mu">Le paiement mobile reste en attente de vérification par un responsable.</p>
-            </div>
-          )}
-          <button className="btn react-full" disabled={busy || !admission.open}>{busy ? "Envoi en cours…" : "Confirmer l’inscription"}</button>
+              <p className="mu">Le paiement mobile reste en attente de v?rification / rapprochement par un responsable.</p>
+            </div>}
+            {price <= 0 && <p className="mu">Aucun tarif configur? pour cette ?dition. Vous pouvez confirmer l?inscription.</p>}
+            <div className="react-subsection"><h3>Confirmation</h3><p className="mu">V?rifiez vos informations puis confirmez. En cas de coupure, votre brouillon reste enregistr? sur cet appareil.</p></div>
+          </>}
+
+          <div className="react-actions">
+            {pos > 0 && <button type="button" className="btn sec" onClick={prevStep}>? ?tape pr?c?dente</button>}
+            {pos < steps.length - 1 && <button type="button" className="btn" onClick={nextStep}>?tape suivante ?</button>}
+            {pos === steps.length - 1 && <button className="btn" disabled={busy || !admission.open}>{busy ? "Envoi en cours?" : "Confirmer l?inscription"}</button>}
+            <button type="button" className="btn sec" onClick={() => { writeDraft({ step, form }); setNotice({kind:"ok",text:"Brouillon sauvegard? sur cet appareil."}); }}>Sauvegarder le brouillon</button>
+            <button type="button" className="btn sec" onClick={() => { clearDraft(); setStep(0); setNotice({kind:"info",text:"Brouillon effac? sur cet appareil."}); }}>Effacer le brouillon</button>
+          </div>
           {offlineRecord && <button type="button" className="btn sec react-full" onClick={saveOffline}>Conserver ce dossier uniquement sur cet appareil</button>}
         </form>
       </Card>
@@ -836,7 +931,7 @@ export function TrackingPage() {
           <button className="btn react-full" disabled={busy}>{busy ? "Recherche…" : "Consulter"}</button>
         </form>
       </Card>
-      {record && <Card><h2>{record.prenom} {record.nom}</h2><p>Code : <b>{record.code}</b></p><p>Pèlerinage : {PILGRIMAGES[record.pel].name} · {record.ed}</p><p>Statut : <StatusBadge status={record.statut} /></p><p className="mu">Votre paiement et la validation finale sont confirmés par votre responsable.</p></Card>}
+      {record && <Card><h2>{record.prenom} {record.nom}</h2><p>Code : <b>{record.code}</b></p><p>Pèlerinage : {PILGRIMAGES[record.pel].name} · {record.ed}</p><p>Statut : <StatusBadge status={record.statut} /></p><p className="mu">Le responsable de votre CEB vérifie le dossier; l’administration prend la décision finale. Le paiement est contrôlé séparément.</p></Card>}
     </div>
   );
 }
@@ -869,13 +964,16 @@ export function MySpacePage() {
     <div className="react-page react-content">
       <PageTitle eyebrow="ESPACE PÈLERIN" title={`Bonjour ${user?.nom || ""}`} detail="Retrouvez ici vos inscriptions et leurs statuts." />
       <NoticeBox notice={notice} />
+      <NotificationsCard />
       <div className="react-actions"><button className="btn sec" onClick={() => navigate("/profil")}>Mon profil</button><button className="btn" onClick={() => navigate("/inscription")}>Nouvelle inscription</button></div>
       <div className="react-actions"><button className="btn sec" disabled={busy} onClick={() => void refresh()}>{busy ? "Actualisation…" : "Actualiser depuis Supabase"}</button></div>
       {mine.length === 0 ? <Card><h2>Aucun dossier pour le moment</h2><p className="mu">Après une inscription, votre dossier apparaîtra dans cet espace.</p></Card> : mine.map((record) => (
         <Card key={record.code} className="react-list-card">
           <div><span className="react-eyebrow">{PILGRIMAGES[record.pel].shortName} · {record.ed}</span><h2>{record.prenom} {record.nom}</h2><p>Code : <b>{record.code}</b></p></div>
           <StatusBadge status={record.statut} />
+          {record.motif && <p className="react-notice info">{record.motif}</p>}
           <p className="mu">Paiement : {record.paiement || "à confirmer"} · Inscription le {new Date(record.at).toLocaleDateString("fr-FR")}</p>
+          {canonicalStatus(record.statut) === "a_corriger" && <PilgrimCorrectionForm record={record} />}
         </Card>
       ))}
       <Card><h2>Mes paiements</h2>{myPayments.length
@@ -883,6 +981,178 @@ export function MySpacePage() {
         : <p className="mu">Aucun règlement confirmé n’est associé à vos inscriptions chargées.</p>}</Card>
     </div>
   );
+}
+
+interface UserNotification {
+  id: number;
+  kind: string;
+  message: string;
+  created_at: string;
+  read_at: string | null;
+}
+
+function NotificationsCard() {
+  const { user } = useApp();
+  const [notifications, setNotifications] = useState<UserNotification[]>([]);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    if (!user || !supabaseClient) return () => { active = false; };
+    void supabaseClient.from("notifications")
+      .select("id,kind,message,created_at,read_at")
+      .eq("user_id", user.id)
+      .order("created_at", { ascending: false })
+      .limit(10)
+      .then(({ data, error: loadError }) => {
+        if (!active) return;
+        if (loadError) {
+          setError(`Chargement des notifications impossible : ${loadError.message}`);
+          return;
+        }
+        setNotifications((data || []) as UserNotification[]);
+      });
+    return () => { active = false; };
+  }, [user]);
+
+  async function markRead(notification: UserNotification) {
+    if (!supabaseClient || !user) return;
+    const readAt = new Date().toISOString();
+    const { error: updateError } = await supabaseClient.from("notifications")
+      .update({ read_at: readAt })
+      .eq("id", notification.id)
+      .eq("user_id", user.id);
+    if (updateError) {
+      setError(`Lecture de la notification impossible : ${updateError.message}`);
+      return;
+    }
+    setNotifications((current) => current.map((item) => item.id === notification.id ? { ...item, read_at: readAt } : item));
+  }
+
+  if (!notifications.length && !error) return null;
+  return <Card><h2>Notifications</h2>{error && <NoticeBox notice={{ kind: "error", text: error }} />}
+    {notifications.map((notification) => <div className="react-admin-row" key={notification.id}>
+      <div><b>{notification.message}</b><p className="mu">{new Date(notification.created_at).toLocaleString("fr-FR")}{notification.read_at ? " · Lue" : " · Non lue"}</p></div>
+      {!notification.read_at && <button className="btn sm sec" onClick={() => void markRead(notification)}>Marquer comme lue</button>}
+    </div>)}
+  </Card>;
+}
+
+function PilgrimCorrectionForm({ record }: { record: PilgrimRecord }) {
+  const { setRecords } = useApp();
+  const [cebs, setCebs] = useState<CebRecord[]>([]);
+  const [form, setForm] = useState({
+    nom: record.nom,
+    prenom: record.prenom,
+    dob: record.dob,
+    tel: record.tel,
+    email: record.email || "",
+    loc: record.loc || "",
+    cebId: String(record.cebId || ""),
+    groupe: record.groupe || "",
+    transport: record.transport,
+    emergency: record.cu || "",
+    emergencyPhone: record.cutel || "",
+  });
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    if (!supabaseClient) {
+      setNotice({ kind: "error", text: "Supabase n’est pas configuré." });
+      return () => { active = false; };
+    }
+    void supabaseClient.from("ceb")
+      .select("id,parish_id,nom,is_active")
+      .eq("parish_id", record.par)
+      .eq("is_active", true)
+      .order("nom")
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error) {
+          setNotice({ kind: "error", text: `Chargement des CEB impossible : ${error.message}` });
+          return;
+        }
+        setCebs((data || []) as CebRecord[]);
+      });
+    return () => { active = false; };
+  }, [record.par]);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!supabaseClient) return setNotice({ kind: "error", text: "Supabase n’est pas configuré." });
+    if (form.nom.trim().length < 2 || form.prenom.trim().length < 2 || !isValidSenegalPhone(form.tel)) {
+      setNotice({ kind: "error", text: "Vérifiez le prénom, le nom et le numéro de téléphone." });
+      return;
+    }
+    const selectedCeb = cebs.find((ceb) => ceb.id === Number(form.cebId));
+    if (!selectedCeb) {
+      setNotice({ kind: "error", text: "Choisissez une CEB active de votre paroisse." });
+      return;
+    }
+    setBusy(true);
+    setNotice(null);
+    try {
+      const { error } = await supabaseClient.rpc("submit_pilgrim_correction", {
+        p_code: record.code,
+        p_fields: {
+          nom: form.nom.trim().toLocaleUpperCase("fr-FR"),
+          prenom: form.prenom.trim(),
+          dob: form.dob,
+          tel: normalizePhone(form.tel),
+          email: form.email.trim().toLowerCase(),
+          loc: form.loc.trim(),
+          ceb_id: selectedCeb.id,
+          ceb: selectedCeb.nom,
+          groupe: form.groupe.trim(),
+          transport: form.transport,
+          cu: form.emergency.trim(),
+          cutel: normalizePhone(form.emergencyPhone),
+        },
+      });
+      if (error) throw error;
+      setRecords((current) => current.map((item) => item.code === record.code
+        ? {
+            ...item,
+            nom: form.nom.trim().toLocaleUpperCase("fr-FR"),
+            prenom: form.prenom.trim(),
+            dob: form.dob,
+            tel: normalizePhone(form.tel),
+            email: form.email.trim().toLowerCase(),
+            loc: form.loc.trim(),
+            cebId: selectedCeb.id,
+            ceb: selectedCeb.nom,
+            groupe: form.groupe.trim(),
+            transport: form.transport,
+            cu: form.emergency.trim(),
+            cutel: normalizePhone(form.emergencyPhone),
+            statut: "soumis",
+            motif: "",
+          }
+        : item));
+      setNotice({ kind: "ok", text: "Corrections envoyées à votre responsable CEB pour une nouvelle vérification." });
+    } catch (error) {
+      setNotice({ kind: "error", text: error instanceof Error ? error.message : "Envoi des corrections impossible." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <div className="react-subsection">
+    <h3>Corriger et renvoyer le dossier</h3>
+    <NoticeBox notice={notice} />
+    <form className="react-form" onSubmit={(event) => void submit(event)}>
+      <div className="react-form-row"><label>Prénom<input required value={form.prenom} onChange={(event) => setForm((current) => ({ ...current, prenom: event.target.value }))} /></label><label>Nom<input required value={form.nom} onChange={(event) => setForm((current) => ({ ...current, nom: event.target.value }))} /></label></div>
+      <div className="react-form-row"><label>Date de naissance<input type="date" required value={form.dob} onChange={(event) => setForm((current) => ({ ...current, dob: event.target.value }))} /></label><label>Téléphone<input type="tel" required value={form.tel} onChange={(event) => setForm((current) => ({ ...current, tel: event.target.value }))} /></label></div>
+      <label>E-mail<input type="email" value={form.email} onChange={(event) => setForm((current) => ({ ...current, email: event.target.value }))} /></label>
+      <label>Adresse<input value={form.loc} onChange={(event) => setForm((current) => ({ ...current, loc: event.target.value }))} /></label>
+      <label>CEB<select required value={form.cebId} onChange={(event) => setForm((current) => ({ ...current, cebId: event.target.value }))}><option value="">Choisir une CEB active</option>{cebs.map((ceb) => <option value={ceb.id} key={ceb.id}>{ceb.nom}</option>)}</select></label>
+      <div className="react-form-row"><label>Groupe<input value={form.groupe} onChange={(event) => setForm((current) => ({ ...current, groupe: event.target.value }))} /></label><label>Transport<select value={form.transport} onChange={(event) => setForm((current) => ({ ...current, transport: event.target.value as "bus" | "bateau" }))}><option value="bus">Bus</option><option value="bateau">Bateau</option></select></label></div>
+      <div className="react-form-row"><label>Contact d’urgence<input required value={form.emergency} onChange={(event) => setForm((current) => ({ ...current, emergency: event.target.value }))} /></label><label>Téléphone d’urgence<input type="tel" required value={form.emergencyPhone} onChange={(event) => setForm((current) => ({ ...current, emergencyPhone: event.target.value }))} /></label></div>
+      <button className="btn" disabled={busy}>{busy ? "Envoi…" : "Envoyer les corrections"}</button>
+    </form>
+  </div>;
 }
 
 export function ProfilePage() {
@@ -943,9 +1213,30 @@ export function AdminHomePage() {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [busy, setBusy] = useState(false);
   const scoped = useScopedRecords(records, user);
-  const pending = scoped.filter((record) => record.statut === "en_attente").length;
-  const valid = scoped.filter((record) => record.statut === "validee").length;
-  const pendingPayment = scoped.filter((record) => record.dpay?.status === "pend").length;
+  const pending = scoped.filter((record) => ["soumis", "a_corriger", "verifie_ceb", "en_attente"].includes(canonicalStatus(record.statut))).length;
+  const valid = scoped.filter((record) => canonicalStatus(record.statut) === "valide").length;
+  const pendingPayment = scoped.filter((record) => record.dpay?.status === "pend" || record.dpay?.status === "verifie_ceb").length;
+  const last14Days = Array.from({ length: 14 }, (_, index) => {
+    const date = new Date();
+    date.setHours(0, 0, 0, 0);
+    date.setDate(date.getDate() - (13 - index));
+    const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+    return {
+      key,
+      label: date.toLocaleDateString("fr-FR", { weekday: "short", day: "2-digit" }),
+      count: 0,
+    };
+  });
+  const registrationsByDay = new Map(last14Days.map((day) => [day.key, day]));
+  scoped.forEach((record) => {
+    const date = new Date(record.at);
+    if (Number.isNaN(date.getTime())) return;
+    const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+    const day = registrationsByDay.get(key);
+    if (day) day.count += 1;
+  });
+  const chartMax = Math.max(1, ...last14Days.map((day) => day.count));
+  const recent = scoped.slice().sort((a, b) => b.at.localeCompare(a.at)).slice(0, 6);
 
   async function refresh() {
     setBusy(true);
@@ -962,8 +1253,9 @@ export function AdminHomePage() {
 
   return (
     <div className="react-page react-content">
-      <PageTitle eyebrow={user?.role === "admin" ? "ADMINISTRATION GÉNÉRALE" : "ESPACE PAROISSIAL"} title="Tableau de bord" detail="Vue d’ensemble des inscriptions et des opérations à traiter." />
+      <PageTitle eyebrow={user?.role === "admin" ? "ADMINISTRATION GÉNÉRALE" : user?.role === "responsable_ceb" ? "ESPACE RESPONSABLE CEB" : "ESPACE PAROISSIAL"} title="Tableau de bord" detail="Vue d’ensemble des inscriptions et des opérations à traiter dans votre périmètre." />
       <NoticeBox notice={notice} />
+      <NotificationsCard />
       <div className="react-actions"><button className="btn" disabled={busy} onClick={() => void refresh()}>{busy ? "Synchronisation…" : "Synchroniser avec Supabase"}</button></div>
       <div className="react-stat-grid">
         <Stat label="Dossiers visibles" value={scoped.length} />
@@ -971,24 +1263,285 @@ export function AdminHomePage() {
         <Stat label="Validés" value={valid} />
         <Stat label="Paiements à contrôler" value={pendingPayment} />
       </div>
+      <Card>
+        <div className="react-admin-row"><div><h2>Inscriptions · 14 derniers jours</h2><p className="mu">Nombre de dossiers reçus par jour dans votre périmètre.</p></div><b>{last14Days.reduce((sum, day) => sum + day.count, 0)} au total</b></div>
+        <div className="react-dashboard-chart" role="img" aria-label="Graphique des inscriptions sur les quatorze derniers jours">
+          {last14Days.map((day) => (
+            <div className="react-dashboard-chart-day" key={day.key} title={`${day.key} : ${day.count} inscription(s)`}>
+              <span>{day.count}</span>
+              <div><i style={{ height: `${day.count ? Math.max(5, (day.count / chartMax) * 100) : 0}%` }} /></div>
+              <small>{day.label}</small>
+            </div>
+          ))}
+        </div>
+      </Card>
+      <Card>
+        <h2>Tâches à traiter</h2>
+        <div className="react-admin-row">
+          <div><b>{pending} dossier(s) en attente</b><p className="mu">Vérifiez les inscriptions et leurs pièces justificatives.</p></div>
+          <Link className="btn sm" to="/admin/inscriptions">Ouvrir les inscriptions</Link>
+        </div>
+        <div className="react-admin-row">
+          <div><b>{pendingPayment} paiement(s) à contrôler</b><p className="mu">Vérifiez les déclarations de paiement et la caisse.</p></div>
+          {user?.role !== "paroisse" && <Link className="btn sm" to="/admin/paiements">Ouvrir les paiements</Link>}
+        </div>
+      </Card>
       <div className="react-grid">
         <AdminShortcut href="/admin/inscriptions" icon="📋" title="Inscriptions" detail="Consulter, rechercher et traiter les dossiers." />
-        <AdminShortcut href="/admin/paiements" icon="💳" title="Paiements" detail="Suivre les déclarations et règlements." />
-        <AdminShortcut href="/admin/documents" icon="📄" title="Documents" detail="Exporter les listes et imprimer les badges." />
+        <AdminShortcut href="/admin/badges" icon="?" title="Badges" detail="Aper?u et impression des badges (lot A4)." />
+        {user?.role !== "paroisse" && <AdminShortcut href="/admin/paiements" icon="💳" title="Paiements" detail="Suivre les déclarations et règlements." />}
+        <AdminShortcut href="/admin/documents" icon="?" title="Documents" detail="Exporter les listes (PDF, Word, CSV)." />
         <AdminShortcut href="/admin/statistiques" icon="📊" title="Statistiques" detail="Suivre la répartition des dossiers." />
-        <AdminShortcut href="/admin/structure" icon="⛪" title="Structures" detail="Voir les paroisses, doyennés et CEB." />
+        {user?.role === "admin" && <AdminShortcut href="/admin/structure" icon="⛪" title="Structures" detail="Voir les paroisses, doyennés et CEB." />}
         <AdminShortcut href="/admin/transport" icon="🚌" title="Transport" detail="Préparer les listes logistiques." />
-        <AdminShortcut href="/admin/echanges" icon="🔄" title="Échanges" detail="Transférer ou importer des inscriptions." />
+        {user?.role !== "responsable_ceb" && <AdminShortcut href="/admin/echanges" icon="🔄" title="Échanges" detail="Transférer ou importer des inscriptions." />}
         {user?.role === "admin" && <AdminShortcut href="/admin/equipe" icon="👥" title="Équipe" detail="Affecter les comptes et gérer leurs accès." />}
+        {user?.role === "admin" && <AdminShortcut href="/admin/invitations" icon="✉️" title="Invitations CEB" detail="Créer, consulter et révoquer les invitations des responsables." />}
+        {user?.role === "admin" && <AdminShortcut href="/admin/disponibilite" icon="🕊️" title="Disponibilité des pèlerinages" detail="Choisir le pèlerinage publié et ouvrir ou fermer les inscriptions." />}
         {user?.role === "admin" && <AdminShortcut href="/admin/reglages" icon="⚙️" title="Réglages" detail="Gérer les éditions et les tarifs." />}
       </div>
-      <Card><h2>Derniers dossiers reçus</h2>{scoped.slice().sort((a, b) => b.at.localeCompare(a.at)).slice(0, 6).map((record) => <RegistrationRow key={record.code} record={record} />)}{!scoped.length && <p className="mu">Aucune donnée chargée. Utilisez la synchronisation Supabase.</p>}</Card>
+      <Card><h2>Derniers dossiers reçus</h2>{recent.map((record) => <RegistrationRow key={record.code} record={record} />)}{!scoped.length && <p className="mu">Aucune donnée chargée. Utilisez la synchronisation Supabase.</p>}</Card>
+    </div>
+  );
+}
+
+export function AdminPilgrimageAvailabilityPage() {
+  const { user, meta, setMeta } = useApp();
+  const [published, setPublished] = useState<{ pel: PilgrimageKey; ed: number } | null>(null);
+  const [editionOptions, setEditionOptions] = useState<Array<{ pel: PilgrimageKey; ed: number }>>([]);
+  const [editionYears, setEditionYears] = useState<Partial<Record<PilgrimageKey, number[]>>>({});
+  const [selectedEdition, setSelectedEdition] = useState<{ pel: PilgrimageKey; ed: number } | null>(null);
+  const [availabilityByPilgrimage, setAvailabilityByPilgrimage] = useState<Partial<Record<PilgrimageKey, boolean>>>({});
+  const [available, setAvailable] = useState(true);
+  const [savedAvailability, setSavedAvailability] = useState<boolean | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        if (!supabaseClient) throw new Error("Supabase n’est pas configuré.");
+        const [configResult, editionsResult] = await Promise.all([
+          supabaseClient
+            .from("pelerinages_config")
+            .select("pub_pel,pub_ed,open_p")
+            .eq("id", 1)
+            .maybeSingle(),
+          supabaseClient.from("edition_settings").select("pel,ed").order("pel").order("ed"),
+        ]);
+        if (configResult.error) throw configResult.error;
+        if (editionsResult.error) throw editionsResult.error;
+
+        const years: Partial<Record<PilgrimageKey, number[]>> = {};
+        const options: Array<{ pel: PilgrimageKey; ed: number }> = [];
+        for (const row of editionsResult.data || []) {
+          if (
+            typeof row.pel !== "string" ||
+            !Object.prototype.hasOwnProperty.call(PILGRIMAGES, row.pel) ||
+            !Number.isInteger(Number(row.ed)) ||
+            Number(row.ed) < 2000 ||
+            Number(row.ed) > 2099
+          ) continue;
+          const pel = row.pel as PilgrimageKey;
+          const ed = Number(row.ed);
+          years[pel] = [...(years[pel] || []), ed];
+          options.push({ pel, ed });
+        }
+
+        let currentPublication: { pel: PilgrimageKey; ed: number } | null = null;
+        const config = configResult.data;
+        if (config) {
+          if (
+            typeof config.pub_pel !== "string" ||
+            !Object.prototype.hasOwnProperty.call(PILGRIMAGES, config.pub_pel) ||
+            !Number.isInteger(Number(config.pub_ed)) ||
+            Number(config.pub_ed) < 2000 ||
+            Number(config.pub_ed) > 2099
+          ) {
+            throw new Error("La configuration du pèlerinage publié est invalide.");
+          }
+          currentPublication = { pel: config.pub_pel as PilgrimageKey, ed: Number(config.pub_ed) };
+        }
+
+        const openP = booleanSettings(config?.open_p);
+        const initialSelection = (currentPublication &&
+          options.some((option) => option.pel === currentPublication?.pel && option.ed === currentPublication.ed)
+          ? currentPublication
+          : options[0]) || null;
+        const initialAvailability = initialSelection
+          ? (openP[initialSelection.pel] ?? meta.open !== false)
+          : true;
+        if (!active) return;
+        setPublished(currentPublication);
+        setEditionOptions(options);
+        setEditionYears(years);
+        setAvailabilityByPilgrimage(openP);
+        setSelectedEdition(initialSelection);
+        setAvailable(initialAvailability);
+        setSavedAvailability(initialAvailability);
+        setMeta((current) => ({
+          ...current,
+          ...(currentPublication ? { pub: currentPublication } : {}),
+          openP,
+        }));
+        setNotice(options.length
+          ? null
+          : { kind: "info", text: "Aucune édition n’est configurée. Les dates et tarifs doivent être saisis avant d’activer un pèlerinage." });
+      } catch (error) {
+        if (active) {
+          setNotice({
+            kind: "error",
+            text: error instanceof Error ? error.message : "Impossible de charger la disponibilité des pèlerinages.",
+          });
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => { active = false; };
+  }, [meta.open, setMeta]);
+
+  function selectEdition(value: string) {
+    const option = editionOptions.find((item) => `${item.pel}:${item.ed}` === value);
+    if (!option) return;
+    const nextAvailability = availabilityByPilgrimage[option.pel] ?? meta.open !== false;
+    setSelectedEdition(option);
+    setAvailable(nextAvailability);
+    setSavedAvailability(nextAvailability);
+  }
+
+  async function saveAvailability() {
+    if (!supabaseClient || user?.role !== "admin" || !selectedEdition) {
+      setNotice({ kind: "error", text: "Choisissez une édition configurée avant de la publier." });
+      return;
+    }
+
+    setBusy(true);
+    setNotice(null);
+    try {
+      const { data: edition, error: editionError } = await supabaseClient
+        .from("edition_settings")
+        .select("pel,ed")
+        .eq("pel", selectedEdition.pel)
+        .eq("ed", selectedEdition.ed)
+        .maybeSingle();
+      if (editionError) throw editionError;
+      if (!edition) throw new Error("Cette édition n’est plus configurée. Rechargez la page.");
+
+      const { data: current, error: readError } = await supabaseClient
+        .from("pelerinages_config")
+        .select("pub_pel,pub_ed,open_p")
+        .eq("id", 1)
+        .maybeSingle();
+      if (readError) throw readError;
+      if (
+        (published && (!current || current.pub_pel !== published.pel || Number(current.pub_ed) !== published.ed)) ||
+        (!published && current)
+      ) {
+        throw new Error("La publication a changé. Rechargez cette page avant de continuer.");
+      }
+
+      const openP = { ...booleanSettings(current?.open_p), [selectedEdition.pel]: available };
+      const { data, error } = await supabaseClient
+        .from("pelerinages_config")
+        .upsert({
+          id: 1,
+          pub_pel: selectedEdition.pel,
+          pub_ed: selectedEdition.ed,
+          open_p: openP,
+          updated_by: user.nom,
+        }, { onConflict: "id" })
+        .select("id")
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error("La disponibilité n’a pas pu être enregistrée.");
+
+      setPublished(selectedEdition);
+      setAvailabilityByPilgrimage(openP);
+      setMeta((currentMeta) => ({ ...currentMeta, pub: selectedEdition, openP }));
+      setSavedAvailability(available);
+      setNotice({
+        kind: "ok",
+        text: `${PILGRIMAGES[selectedEdition.pel].shortName} ${selectedEdition.ed} est publié; les inscriptions sont ${available ? "ouvertes" : "fermées"}.`,
+      });
+    } catch (error) {
+      setNotice({
+        kind: "error",
+        text: error instanceof Error ? error.message : "Enregistrement de la disponibilité impossible.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const selectionIsCurrent = Boolean(
+    selectedEdition &&
+    published?.pel === selectedEdition.pel &&
+    published.ed === selectedEdition.ed,
+  );
+  const needsSave = Boolean(selectedEdition) &&
+    (!selectionIsCurrent || savedAvailability !== available);
+
+  return (
+    <div className="react-page react-content">
+      <PageTitle eyebrow="ADMINISTRATION" title="Disponibilité des pèlerinages" detail="Choisissez quelle édition publier et ouvrez ou fermez ses inscriptions." />
+      <NoticeBox notice={notice} />
+      {loading ? <p className="mu">Chargement des éditions configurées…</p> : selectedEdition && (
+        <Card>
+          <label>Édition à publier
+            <select value={`${selectedEdition.pel}:${selectedEdition.ed}`} onChange={(event) => selectEdition(event.target.value)}>
+              {editionOptions.map((option) => (
+                <option key={`${option.pel}:${option.ed}`} value={`${option.pel}:${option.ed}`}>
+                  {PILGRIMAGES[option.pel].shortName} · édition {option.ed}
+                </option>
+              ))}
+            </select>
+          </label>
+          {published && <p className="mu">Édition actuellement publiée : {PILGRIMAGES[published.pel].shortName} · {published.ed}.</p>}
+          <label className="react-check">
+            <input type="checkbox" checked={available} onChange={(event) => setAvailable(event.target.checked)} />
+            Ouvrir les inscriptions à l’édition sélectionnée
+          </label>
+          <p className="mu">Seules les éditions déjà configurées (avec dates et tarifs) peuvent être publiées. Un seul pèlerinage est publié à la fois.</p>
+          <button className="btn" disabled={busy || !needsSave} onClick={() => void saveAvailability()}>
+            {busy ? "Enregistrement…" : "Publier cette édition"}
+          </button>
+        </Card>
+      )}
+      {!loading && (
+        <Card>
+          <h2>Pèlerinages et éditions</h2>
+          {Object.entries(PILGRIMAGES).map(([key, item]) => {
+            const pilgrimage = key as PilgrimageKey;
+            const years = editionYears[pilgrimage] || [];
+            const isPublished = published?.pel === pilgrimage;
+            return (
+              <div className="react-admin-row" key={pilgrimage}>
+                <div>
+                  <b>{item.name}</b>
+                  <p className="mu">{item.place}</p>
+                  <p className="mu">
+                    {isPublished
+                      ? `Publi? ? ?dition ${published.ed} ? inscriptions ${(availabilityByPilgrimage[pilgrimage] ?? meta.open !== false) ? "ouvertes" : "ferm?es"}`
+                      : years.length
+                      ? `?dition(s) configur?e(s) : ${years.join(", ")} ? non publi?e`
+                      : "Aucune ?dition configur?e"}
+                  </p>
+                </div>
+              </div>
+            );
+          })}
+          <p className="mu">Pour publier un autre pèlerinage, une personne chargée de la configuration doit d’abord créer son édition avec ses dates et tarifs.</p>
+        </Card>
+      )}
     </div>
   );
 }
 
 export function AdminRegistrationsPage() {
-  const { user, records, meta, setRecords } = useApp();
+  const { user, records, setRecords } = useApp();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -997,33 +1550,31 @@ export function AdminRegistrationsPage() {
   const filtered = scoped.filter((record) => {
     const searchText = `${record.nom} ${record.prenom} ${record.tel} ${record.code}`.toLocaleLowerCase("fr");
     return (!search || searchText.includes(search.toLocaleLowerCase("fr"))) &&
-      (!statusFilter || record.statut === statusFilter);
+      (!statusFilter || canonicalStatus(record.statut) === statusFilter);
   });
 
   async function changeStatus(record: PilgrimRecord, status: RegistrationStatus) {
     if (!supabaseClient) return setNotice({ kind: "error", text: "Supabase n’est pas configuré." });
-    if (status === "validee") {
-      const tariff = meta.tarP[record.pel] || meta.tar;
-      const due = (Number(tariff.badge) || 0) + (Number(tariff.transport) || 0) +
-        (Number(tariff.hebergement) || 0) + (Number(tariff.repas) || 0);
-      let paid = meta.pay
-        .filter((payment) => payment.code === record.code && !payment.ann && !payment.rev)
-        .reduce((sum, payment) => sum + payment.montant, 0);
-      const declared = record.dpay;
-      if (declared?.status === "ok" && !meta.pay.some((payment) => payment.code === record.code && payment.ref === declared.ref)) {
-        paid += declared.amount;
-      }
-      if (due > 0 && paid < due) {
-        setNotice({ kind: "error", text: `Validation impossible : reste à payer ${formatMoney(due - paid)}.` });
+    let motif = "";
+    if (status === "a_corriger" || status === "refuse") {
+      const requested = window.prompt(status === "a_corriger" ? "Indiquez les corrections demandées :" : "Indiquez le motif du refus :");
+      if (requested === null) return;
+      motif = requested.trim();
+      if (motif.length < 5) {
+        setNotice({ kind: "error", text: "Le motif doit contenir au moins cinq caractères." });
         return;
       }
     }
     setBusyCode(record.code);
     setNotice(null);
     try {
-      const { error } = await supabaseClient.from("pilgrims").update({ statut: status }).eq("code", record.code);
+      const { error } = await supabaseClient.rpc("transition_pilgrim_status", {
+        p_code: record.code,
+        p_status: status,
+        p_motif: motif,
+      });
       if (error) throw error;
-      setRecords((current) => current.map((item) => item.code === record.code ? { ...item, statut: status } : item));
+      setRecords((current) => current.map((item) => item.code === record.code ? { ...item, statut: status, motif } : item));
       setNotice({ kind: "ok", text: `Statut de ${record.prenom} ${record.nom} mis à jour.` });
     } catch (error) {
       setNotice({ kind: "error", text: error instanceof Error ? `Mise à jour impossible : ${error.message}` : "Mise à jour impossible." });
@@ -1034,22 +1585,28 @@ export function AdminRegistrationsPage() {
 
   return (
     <div className="react-page react-content">
-      <PageTitle eyebrow="GESTION" title="Inscriptions" detail="Les changements de statut sont enregistrés directement dans Supabase." />
+      <PageTitle eyebrow="GESTION" title="Inscriptions" detail="Les transitions sont contrôlées côté serveur et enregistrées dans le journal d’audit." />
       <Card>
         <NoticeBox notice={notice} />
         <div className="react-form-row">
           <label>Recherche<input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Nom, téléphone ou code" /></label>
-          <label>Statut<select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="">Tous</option><option value="en_attente">En attente</option><option value="validee">Validée</option><option value="annulee">Annulée</option></select></label>
+          <label>Statut<select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="">Tous</option><option value="soumis">Soumis</option><option value="a_corriger">À corriger</option><option value="verifie_ceb">Vérifié par la CEB</option><option value="valide">Validé</option><option value="refuse">Refusé</option><option value="annule">Annulé</option></select></label>
         </div>
         <p className="mu">{filtered.length} dossier(s)</p>
         {filtered.map((record) => (
           <div className="react-admin-row" key={record.code}>
-            <div><span className="react-eyebrow">{PILGRIMAGES[record.pel].shortName} · {record.ed}</span><h3>{record.prenom} {record.nom}</h3><p className="mu">{record.code} · {formatPhone(record.tel)} · {PARISHES.find((parish) => parish.id === record.par)?.name || "Paroisse non renseignée"}</p></div>
+            <div><span className="react-eyebrow">{PILGRIMAGES[record.pel].shortName} · {record.ed}</span><h3>{record.prenom} {record.nom}</h3><p className="mu">{record.code} · {formatPhone(record.tel)} · {PARISHES.find((parish) => parish.id === record.par)?.name || "Paroisse non renseignée"}{record.ceb ? ` · ${record.ceb}` : ""}</p>{record.motif && <p className="react-notice info">{record.motif}</p>}</div>
             <StatusBadge status={record.statut} />
             <div className="react-actions">
-              {record.statut !== "validee" && <button className="btn sm" disabled={busyCode === record.code} onClick={() => void changeStatus(record, "validee")}>Valider</button>}
-              {record.statut !== "annulee" && <button className="btn sm sec" disabled={busyCode === record.code} onClick={() => void changeStatus(record, "annulee")}>Annuler</button>}
-              {record.statut !== "en_attente" && <button className="btn sm sec" disabled={busyCode === record.code} onClick={() => void changeStatus(record, "en_attente")}>Remettre en attente</button>}
+              {user?.role === "responsable_ceb" && ["soumis", "a_corriger", "en_attente"].includes(canonicalStatus(record.statut)) && <>
+                <button className="btn sm sec" disabled={busyCode === record.code} onClick={() => void changeStatus(record, "a_corriger")}>Demander une correction</button>
+                <button className="btn sm" disabled={busyCode === record.code} onClick={() => void changeStatus(record, "verifie_ceb")}>Vérifier et transmettre</button>
+              </>}
+              {user?.role === "admin" && canonicalStatus(record.statut) === "verifie_ceb" && <>
+                <button className="btn sm" disabled={busyCode === record.code} onClick={() => void changeStatus(record, "valide")}>Valider</button>
+                <button className="btn sm sec" disabled={busyCode === record.code} onClick={() => void changeStatus(record, "refuse")}>Refuser</button>
+              </>}
+              {user?.role === "admin" && !isCancelled(record.statut) && <button className="btn sm sec" disabled={busyCode === record.code} onClick={() => void changeStatus(record, "annule")}>Annuler</button>}
             </div>
           </div>
         ))}
@@ -1069,7 +1626,7 @@ export function AdminPaymentsPage() {
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   });
   const scoped = useScopedRecords(records, user);
-  const declared = scoped.filter((record) => record.dpay?.status === "pend");
+  const declared = scoped.filter((record) => record.dpay?.status === "pend" || record.dpay?.status === "verifie_ceb");
   const verified = scoped.flatMap((record) =>
     meta.pay.filter((payment) => payment.code === record.code).map((payment) => ({ record, payment })),
   );
@@ -1250,82 +1807,86 @@ export function AdminPaymentsPage() {
     }
   }
 
-  async function verify(record: PilgrimRecord, accepted: boolean) {
+  async function reviewDeclaration(record: PilgrimRecord, decision: "verifie_ceb" | "ok" | "rej") {
     if (!supabaseClient) {
       setNotice({ kind: "error", text: "Supabase n’est pas configuré." });
       return;
     }
     if (!record.dpay) return;
+    let reason = "";
+    if (decision === "rej") {
+      const requested = window.prompt("Indiquez le motif du rejet du paiement :");
+      if (requested === null) return;
+      reason = requested.trim();
+      if (reason.length < 4) {
+        setNotice({ kind: "error", text: "Le motif du rejet doit contenir au moins quatre caractères." });
+        return;
+      }
+    }
     setBusyCode(record.code);
     setNotice(null);
     try {
-      const declaration = { ...record.dpay, status: accepted ? "ok" as const : "rej" as const };
-      const { error } = await supabaseClient
-        .from("pilgrims")
-        .update({ dpay: declaration })
-        .eq("code", record.code);
+      const { error } = await supabaseClient.rpc("review_payment_declaration", {
+        p_code: record.code,
+        p_decision: decision,
+        p_reason: reason,
+      });
       if (error) throw error;
-      if (accepted) {
-        const paidAt = declaration.date || new Date().toISOString();
-        const paymentRow = {
-          code: record.code,
-          paid_at: paidAt,
-          type: "inscription",
-          montant: declaration.amount,
-          mode: declaration.mode,
-          ref: declaration.ref,
-          note: `Paiement vérifié · payeur ${declaration.payer}`,
-          nid: declaration.numberId,
-          auto: false,
-          verif: true,
-          ann: false,
-          by_user: user?.nom || "",
-        };
-        const { data: savedPayment, error: paymentError } = await supabaseClient
+      const declaration = { ...record.dpay, status: decision, reason: reason || undefined };
+      setRecords((current) => current.map((item) => item.code === record.code
+        ? { ...item, dpay: declaration }
+        : item));
+            let ledgerRefreshFailed = false;
+      if (decision === "ok") {
+        const { data: rows, error: paymentError } = await supabaseClient
           .from("payments")
-          .upsert([paymentRow], { onConflict: "code,paid_at,montant,mode,ref" })
-          .select("id")
-          .single();
-        if (paymentError) throw paymentError;
-        const tariff = meta.tarP[record.pel] || meta.tar;
-        const due = (Number(tariff.badge) || 0) + (Number(tariff.transport) || 0) +
-          (Number(tariff.hebergement) || 0) + (Number(tariff.repas) || 0);
-        const newStatus = declaration.amount >= due ? "validee" : "en_attente";
-        if (newStatus === "validee") {
-          const { error: statusError } = await supabaseClient
-            .from("pilgrims")
-            .update({ statut: newStatus })
-            .eq("code", record.code);
-          if (statusError) throw statusError;
+          .select("*")
+          .eq("code", record.code);
+        if (paymentError) {
+          ledgerRefreshFailed = true;
+        } else {
+          const payments = (rows || [])
+            .map((row, index) => toPaymentRecord(row as Record<string, unknown>, index + meta.seq))
+            .filter((payment): payment is PaymentRecord => Boolean(payment));
+          setMeta((current) => {
+            const mergedPay = [...current.pay.filter((payment) => payment.code !== record.code), ...payments];
+            const pn = current.pn.map((n) => ({ ...n }));
+            const pnlog = [...(current.pnlog || [])];
+            const pnlast = { ...(current.pnlast || {}) };
+            const decl = record.dpay;
+            const op = (decl?.mode === "wave" || decl?.mode === "orange_money") ? decl.mode : null;
+            const active = op ? pn.find((n) => n.id === (decl?.numberId || 0) && n.op === op) : null;
+            if (op && active && active.cap > 0) {
+              const received = mergedPay
+                .filter((p) => p.nid === active.id && !p.ann)
+                .reduce((sum, p) => sum + (Number(p.montant) || 0), 0);
+              if (received >= active.cap) {
+                const nextNumber = pn.find((n) => n.op === op && n.id !== active.id && n.num && !n.manual && n.slot !== active.slot);
+                const now = new Date().toISOString();
+                if (nextNumber) {
+                  active.manual = true;
+                  nextNumber.manual = false;
+                  pnlast[op] = nextNumber.id;
+                  pnlog.push({ d: now, op, from: active.id, to: nextNumber.id, why: `Plafond atteint (${received}/${active.cap} FCFA)` });
+                } else if (!pnlog.some((l) => l.from === active.id && String(l.why).startsWith("Plafond atteint"))) {
+                  pnlog.push({ d: now, op, from: active.id, to: null, why: `Plafond atteint (${received}/${active.cap} FCFA) ? aucun num?ro de secours` });
+                }
+              }
+            }
+            return { ...current, pay: mergedPay, pn, pnlog: pnlog.slice(-30), pnlast };
+          });
         }
-        setMeta((current) => {
-          const duplicate = current.pay.some((item) =>
-            item.code === record.code &&
-            item.date === paidAt &&
-            item.montant === declaration.amount &&
-            item.mode === declaration.mode &&
-            item.ref === declaration.ref
-          );
-          if (duplicate) return current;
-          const payment: PaymentRecord = {
-            ...paymentRow,
-            id: current.seq + 1,
-            dbId: Number(savedPayment.id) || undefined,
-            date: paidAt,
-            by: user?.nom || "",
-          };
-          return { ...current, pay: [...current.pay, payment], seq: current.seq + 1 };
-        });
-        setRecords((current) => current.map((item) => item.code === record.code
-          ? { ...item, dpay: declaration, statut: newStatus }
-          : item));
-        setNotice({ kind: "ok", text: newStatus === "validee" ? "Paiement confirmé et dossier validé." : "Paiement confirmé; le solde reste à régler." });
-      } else {
-        setRecords((current) => current.map((item) => item.code === record.code
-          ? { ...item, dpay: declaration }
-          : item));
-        setNotice({ kind: "ok", text: "Déclaration de paiement rejetée." });
       }
+      setNotice({
+        kind: ledgerRefreshFailed ? "info" : "ok",
+        text: ledgerRefreshFailed
+          ? "Paiement confirmé dans Supabase, mais le journal local n’a pas pu être actualisé."
+          : decision === "verifie_ceb"
+          ? "Déclaration vérifiée et transmise à l’administrateur."
+          : decision === "ok"
+            ? "Paiement confirmé dans Supabase. La validation de l’inscription reste une étape distincte."
+            : "Déclaration de paiement rejetée.",
+      });
     } catch (error) {
       setNotice({ kind: "error", text: error instanceof Error ? error.message : "Mise à jour du paiement impossible." });
     } finally {
@@ -1354,7 +1915,7 @@ export function AdminPaymentsPage() {
       return;
     }
     if ((mode === "wave" || mode === "orange_money") && ref.length < 4) {
-      setNotice({ kind: "error", text: "La référence de transaction est obligatoire pour un paiement mobile." });
+      setNotice({ kind: "error", text: "La référence de transaction'est obligatoire pour un paiement mobile." });
       return;
     }
     const payment: Omit<PaymentRecord, "id"> = {
@@ -1399,12 +1960,15 @@ export function AdminPaymentsPage() {
       <NoticeBox notice={notice} />
       <Card><h2>Déclarations à contrôler ({declared.length})</h2>
         {declared.map((record) => <div className="react-admin-row" key={record.code}>
-          <div><h3>{record.prenom} {record.nom}</h3><p className="mu">{record.code} · {record.dpay?.mode} · Réf. {record.dpay?.ref} · {formatMoney(record.dpay?.amount || 0)}</p></div>
-          <div className="react-actions"><button className="btn sm" disabled={busyCode === record.code} onClick={() => void verify(record, true)}>Confirmer</button><button className="btn sm sec" disabled={busyCode === record.code} onClick={() => void verify(record, false)}>Rejeter</button></div>
+          <div><h3>{record.prenom} {record.nom}</h3><p className="mu">{record.code} · {record.dpay?.mode} · Réf. {record.dpay?.ref} · {formatMoney(record.dpay?.amount || 0)} · {record.dpay?.status === "verifie_ceb" ? "Vérifié par la CEB" : "En attente de vérification CEB"}</p></div>
+          <div className="react-actions">
+            {user?.role === "responsable_ceb" && record.dpay?.status === "pend" && <button className="btn sm" disabled={busyCode === record.code} onClick={() => void reviewDeclaration(record, "verifie_ceb")}>Transmettre à l’admin</button>}
+            {user?.role === "admin" && <><button className="btn sm" disabled={busyCode === record.code} onClick={() => void reviewDeclaration(record, "ok")}>Confirmer le paiement</button><button className="btn sm sec" disabled={busyCode === record.code} onClick={() => void reviewDeclaration(record, "rej")}>Rejeter</button></>}
+          </div>
         </div>)}
         {!declared.length && <p className="mu">Aucune déclaration de paiement en attente dans les dossiers chargés.</p>}
       </Card>
-      <Card><h2>Enregistrer un paiement reçu</h2>
+      {user?.role === "admin" && <Card><h2>Enregistrer un paiement reçu</h2>
         <form className="react-form" onSubmit={(event) => void addManualPayment(event)}>
           <label>Dossier<select required name="code" defaultValue=""><option value="" disabled>Choisir une inscription</option>{scoped.map((record) => <option key={record.code} value={record.code}>{record.code} — {record.prenom} {record.nom}</option>)}</select></label>
           <div className="react-form-row"><label>Montant (FCFA)<input type="number" name="amount" min="1" required /></label><label>Nature<select name="type"><option value="inscription">Inscription</option><option value="badge">Badge</option><option value="transport">Transport</option><option value="hebergement">Hébergement</option><option value="repas">Repas</option><option value="autre">Autre</option></select></label></div>
@@ -1412,10 +1976,10 @@ export function AdminPaymentsPage() {
           <label>Référence de transaction (obligatoire pour Wave/Orange Money)<input name="ref" /></label>
           <button className="btn">Enregistrer le paiement</button>
         </form>
-      </Card>
+      </Card>}
       <Card>
         <h2>Soldes par pèlerin</h2>
-        {scoped.filter((record) => record.statut !== "annulee").map((record) => {
+        {scoped.filter((record) => !isCancelled(record.statut)).map((record) => {
           const tariff = meta.tarP[record.pel] || meta.tar;
           const due = ["badge", "transport", "hebergement", "repas"].reduce((sum, key) => sum + (Number(tariff[key]) || 0), 0);
           const paid = meta.pay.filter((payment) => payment.code === record.code).reduce((sum, payment) => sum + payment.montant, 0);
@@ -1424,7 +1988,7 @@ export function AdminPaymentsPage() {
             <b>{due > 0 ? paid >= due ? "Soldé" : `Reste ${formatMoney(due - paid)}` : "Tarif non défini"}</b>
           </div>;
         })}
-        {!scoped.some((record) => record.statut !== "annulee") && <p className="mu">Aucun dossier actif dans ce périmètre.</p>}
+        {!scoped.some((record) => !isCancelled(record.statut)) && <p className="mu">Aucun dossier actif dans ce périmètre.</p>}
       </Card>
       <Card>
         <h2>Clôture de caisse</h2>
@@ -1451,11 +2015,39 @@ export function AdminPaymentsPage() {
             <div><b>{paymentReference(payment)} · {record.prenom} {record.nom}</b><p className="mu">{record.code} · {new Date(payment.date).toLocaleString("fr-FR")} · {payment.type || "inscription"} · {payment.mode}{payment.ref ? ` · Réf. ${payment.ref}` : ""}</p><p className="mu">{payment.rev ? "Contre-passation" : canceled ? "Reçu annulé (écriture conservée)" : payment.by ? `Enregistré par ${payment.by}` : "Enregistré"}</p></div>
             <b>{formatMoney(payment.montant)}</b>
             <div className="react-actions"><button className="btn sm sec" onClick={() => void downloadReceipt(record, payment)}>Télécharger reçu</button>
-              {payment.montant > 0 && !payment.rev && !canceled && <button className="btn sm sec" disabled={!payment.dbId || busyPaymentId === payment.id} onClick={() => void reversePayment(record, payment)}>{busyPaymentId === payment.id ? "Contre-passation…" : "Contre-passer"}</button>}
+              {user?.role === "admin" && payment.montant > 0 && !payment.rev && !canceled && <button className="btn sm sec" disabled={!payment.dbId || busyPaymentId === payment.id} onClick={() => void reversePayment(record, payment)}>{busyPaymentId === payment.id ? "Contre-passation…" : "Contre-passer"}</button>}
             </div>
           </div>;
         })}
-        {!journal.length && <p className="mu">Aucune écriture comptable chargée dans ce périmètre.</p>}
+        {!journal.length && <p className="mu">Aucune ?criture comptable charg?e dans ce p?rim?tre.</p>}
+      </Card>
+      <Card>
+        <h2>Num?ros de paiement & basculement automatique</h2>
+        <p className="mu">4 num?ros configurables (2 Orange Money, 2 Wave). Bascule automatique vers le num?ro de secours quand le plafond est atteint (tra?able).</p>
+        <div className="react-list">
+          {meta.pn.map((n) => {
+            const received = meta.pay.filter((p) => p.nid === n.id && !p.ann).reduce((sum, p) => sum + (Number(p.montant) || 0), 0);
+            const active = !n.manual && Boolean(n.num);
+            return <div className="react-admin-row" key={n.id}>
+              <div><b>{n.op === "wave" ? "Wave" : "Orange Money"} ? Num?ro {n.slot}</b><p className="mu">{formatPhone(n.num) || "Non configur?"}{n.label ? ` ? ${n.label}` : ""}{n.cap ? ` ? Plafond ${formatMoney(n.cap)}` : ""}</p></div>
+              <span className="mu">Re?u {formatMoney(received)}</span>
+              <b>{active ? "Actif" : "Inactif/secours"}</b>
+            </div>;
+          })}
+        </div>
+      </Card>
+      <Card>
+        <h2>Journal de basculement</h2>
+        {!(meta.pnlog || []).length && <p className="mu">Aucun basculement enregistr?.</p>}
+        {(meta.pnlog || []).slice().reverse().map((log, index) => {
+          const from = meta.pn.find((n) => n.id === log.from);
+          const to = meta.pn.find((n) => n.id === log.to);
+          return <div className="react-admin-row" key={`${log.d}-${index}`}>
+            <div><b>{log.op === "wave" ? "Wave" : "Orange Money"}</b><p className="mu">{new Date(log.d).toLocaleString("fr-FR")}</p></div>
+            <span className="mu">{from ? formatPhone(from.num) : "?"} ? {to ? formatPhone(to.num) : "Aucun secours"}</span>
+            <span className="mu">{log.why}</span>
+          </div>;
+        })}
       </Card>
     </div>
   );
@@ -1464,6 +2056,14 @@ export function AdminPaymentsPage() {
 export function AdminTeamPage() {
   const { user, listStaffProfiles, updateStaffProfile } = useApp();
   const [profiles, setProfiles] = useState<StaffProfile[]>([]);
+  const [assignments, setAssignments] = useState<Array<{
+    id: number;
+    user_id: string;
+    ceb_id: number;
+    assignment_role: "principal" | "adjoint";
+    status: "active" | "disabled";
+  }>>([]);
+  const [cebNames, setCebNames] = useState<Record<number, string>>({});
   const [drafts, setDrafts] = useState<Record<string, {
     role: AccountProfile["role"];
     parishId: number | null;
@@ -1474,8 +2074,17 @@ export function AdminTeamPage() {
 
   useEffect(() => {
     let active = true;
-    void listStaffProfiles().then((rows) => {
-      if (active) setProfiles(rows);
+    void Promise.all([
+      listStaffProfiles(),
+      supabaseClient?.from("ceb_responsables").select("id,user_id,ceb_id,assignment_role,status").order("ceb_id"),
+      supabaseClient?.from("ceb").select("id,nom"),
+    ]).then(([rows, assignmentResult, cebResult]) => {
+      if (!active) return;
+      if (assignmentResult?.error) throw assignmentResult.error;
+      if (cebResult?.error) throw cebResult.error;
+      setProfiles(rows);
+      setAssignments((assignmentResult?.data || []) as typeof assignments);
+      setCebNames(Object.fromEntries((cebResult?.data || []).map((ceb) => [Number(ceb.id), String(ceb.nom)])));
     }).catch((error: unknown) => {
       if (active) setNotice({
         kind: "error",
@@ -1484,6 +2093,24 @@ export function AdminTeamPage() {
     });
     return () => { active = false; };
   }, [listStaffProfiles]);
+
+  async function revokeAssignment(assignmentId: number) {
+    if (!supabaseClient || !window.confirm("Retirer cette personne de la CEB ?")) return;
+    setBusyId(String(assignmentId));
+    setNotice(null);
+    try {
+      const { error } = await supabaseClient.rpc("revoke_ceb_assignment", { p_assignment_id: assignmentId });
+      if (error) throw error;
+      setAssignments((current) => current.map((item) => item.id === assignmentId ? { ...item, status: "disabled" } : item));
+      const refreshedProfiles = await listStaffProfiles();
+      setProfiles(refreshedProfiles);
+      setNotice({ kind: "ok", text: "Affectation CEB retirée." });
+    } catch (error) {
+      setNotice({ kind: "error", text: error instanceof Error ? error.message : "Retrait de l’affectation impossible." });
+    } finally {
+      setBusyId("");
+    }
+  }
 
   function editProfile(profile: StaffProfile, field: "role" | "parishId" | "status", value: string) {
     const current = drafts[profile.user_id] || {
@@ -1527,7 +2154,7 @@ export function AdminTeamPage() {
     <div className="react-page react-content">
       <PageTitle eyebrow="ÉQUIPE" title="Comptes et affectations" detail="Attribuez les accès et périmètres aux comptes déjà créés." />
       <NoticeBox notice={notice} />
-      <Card><h2>Avant d’affecter un responsable</h2><p className="mu">La personne doit d’abord créer son propre compte pèlerin avec son adresse e-mail. Sélectionnez ensuite son rôle ici. Les changements sont enregistrés dans Supabase et soumis à ses règles d’accès.</p></Card>
+      <Card><h2>Attribuer un accès CEB</h2><p className="mu">Un responsable doit créer et confirmer son compte pèlerin, puis accepter un code d’invitation associé à une CEB. Le rôle ne peut pas être accordé directement depuis cette liste.</p><Link className="btn sec" to="/admin/invitations">Gérer les invitations CEB</Link></Card>
       <Card>
         <h2>Profils enregistrés ({profiles.length})</h2>
         {profiles.map((profile) => {
@@ -1542,10 +2169,12 @@ export function AdminTeamPage() {
               <div className="react-team-identity">
                 <b>{profile.display_name || [profile.prenom, profile.nom].filter(Boolean).join(" ") || "Utilisateur"}</b>
                 <span>{profile.email || "E-mail non renseigné"}{profile.phone ? ` · ${formatPhone(profile.phone)}` : ""}</span>
+                <span>CEB : {assignments.filter((item) => item.user_id === profile.user_id && item.status === "active").map((item) => cebNames[item.ceb_id] || `#${item.ceb_id}`).join(", ") || "Aucune affectation active"}</span>
               </div>
               <label>Rôle<select disabled={isSelf} value={draft.role} onChange={(event) => editProfile(profile, "role", event.target.value)}>
                 <option value="pelerin">Pèlerin</option>
                 <option value="paroisse">Responsable paroissial</option>
+                <option value="responsable_ceb" disabled>Responsable CEB (par invitation)</option>
                 <option value="admin">Administrateur général</option>
               </select></label>
               {draft.role === "paroisse" && <label>Paroisse<select value={draft.parishId || ""} onChange={(event) => editProfile(profile, "parishId", event.target.value)}>
@@ -1565,12 +2194,290 @@ export function AdminTeamPage() {
         })}
         {!profiles.length && !notice && <p className="mu">Aucun profil chargé.</p>}
       </Card>
+      <Card><h2>Affectations CEB actives</h2>
+        {assignments.filter((assignment) => assignment.status === "active").map((assignment) => {
+          const profile = profiles.find((item) => item.user_id === assignment.user_id);
+          return <div className="react-admin-row" key={assignment.id}>
+            <div><b>{cebNames[assignment.ceb_id] || `CEB #${assignment.ceb_id}`} · {assignment.assignment_role === "principal" ? "Principal" : "Adjoint"}</b><p className="mu">{profile?.display_name || profile?.email || assignment.user_id}</p></div>
+            <button className="btn sm sec" disabled={busyId === String(assignment.id)} onClick={() => void revokeAssignment(assignment.id)}>Retirer</button>
+          </div>;
+        })}
+        {!assignments.some((assignment) => assignment.status === "active") && <p className="mu">Aucune affectation CEB active.</p>}
+      </Card>
+    </div>
+  );
+}
+
+interface AuditEvent {
+  id: number;
+  actor_id: string | null;
+  entity_type: string;
+  entity_id: string;
+  action: string;
+  before_data: unknown;
+  after_data: unknown;
+  created_at: string;
+}
+
+export function AdminAuditPage() {
+  const [events, setEvents] = useState<AuditEvent[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [notice, setNotice] = useState<Notice | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        if (!supabaseClient) throw new Error("Supabase n’est pas configuré.");
+        const { data, error } = await supabaseClient
+          .from("audit_events")
+          .select("id,actor_id,entity_type,entity_id,action,before_data,after_data,created_at")
+          .order("created_at", { ascending: false })
+          .limit(200);
+        if (error) throw error;
+        if (active) setEvents((data || []) as AuditEvent[]);
+      } catch (error) {
+        if (active) {
+          setNotice({
+            kind: "error",
+            text: error instanceof Error ? `Chargement du journal impossible : ${error.message}` : "Chargement du journal impossible.",
+          });
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => { active = false; };
+  }, []);
+
+  return (
+    <div className="react-page react-content">
+      <PageTitle eyebrow="ADMINISTRATION" title="Journal d’audit" detail="Historique récent des modifications enregistrées dans Supabase." />
+      <NoticeBox notice={notice} />
+      <Card>
+        <h2>Événements récents ({events.length})</h2>
+        {loading && <p className="mu">Chargement du journal…</p>}
+        {events.map((event) => (
+          <details className="react-audit-event" key={event.id}>
+            <summary>
+              <span><b>{event.action}</b> · {event.entity_type} #{event.entity_id}</span>
+              <time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString("fr-FR")}</time>
+            </summary>
+            <p className="mu">Acteur : {event.actor_id || "Système"}</p>
+            {Boolean(event.before_data || event.after_data) && <pre>{JSON.stringify({ avant: event.before_data, après: event.after_data }, null, 2)}</pre>}
+          </details>
+        ))}
+        {!loading && !events.length && !notice && <p className="mu">Aucun événement enregistré.</p>}
+      </Card>
+    </div>
+  );
+}
+
+interface CebInvitationRow {
+  id: string;
+  ceb_id: number;
+  target_email: string | null;
+  assignment_role: "principal" | "adjoint";
+  max_uses: number;
+  use_count: number;
+  expires_at: string;
+  revoked_at: string | null;
+  created_at: string;
+}
+
+export function AdminInvitationsPage() {
+  const [cebs, setCebs] = useState<CebRecord[]>([]);
+  const [invitations, setInvitations] = useState<CebInvitationRow[]>([]);
+  const [cebId, setCebId] = useState("");
+  const [assignmentRole, setAssignmentRole] = useState<"principal" | "adjoint">("adjoint");
+  const [maxUses, setMaxUses] = useState("1");
+  const [expiresInDays, setExpiresInDays] = useState("7");
+  const [targetEmail, setTargetEmail] = useState("");
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(null);
+
+  async function load() {
+    if (!supabaseClient) {
+      setNotice({ kind: "error", text: "Supabase n’est pas configuré." });
+      return;
+    }
+    const [cebResult, inviteResult] = await Promise.all([
+      supabaseClient.from("ceb").select("id,parish_id,nom,is_active").order("parish_id").order("nom"),
+      supabaseClient.from("ceb_invitations")
+        .select("id,ceb_id,target_email,assignment_role,max_uses,use_count,expires_at,revoked_at,created_at")
+        .order("created_at", { ascending: false }),
+    ]);
+    if (cebResult.error) throw cebResult.error;
+    if (inviteResult.error) throw inviteResult.error;
+    const activeCebs = (cebResult.data || []) as CebRecord[];
+    setCebs(activeCebs);
+    setInvitations((inviteResult.data || []) as CebInvitationRow[]);
+    if (!cebId && activeCebs.some((ceb) => ceb.is_active)) {
+      setCebId(String(activeCebs.find((ceb) => ceb.is_active)?.id || ""));
+    }
+  }
+
+  useEffect(() => {
+    let active = true;
+    void load().catch((error: unknown) => {
+      if (active) setNotice({ kind: "error", text: error instanceof Error ? error.message : "Chargement impossible." });
+    });
+    return () => { active = false; };
+  }, []);
+
+  async function createInvitation(event: FormEvent) {
+    event.preventDefault();
+    if (!supabaseClient) return setNotice({ kind: "error", text: "Supabase n’est pas configuré." });
+    setBusy(true);
+    setNotice(null);
+    setCode("");
+    try {
+      const { data, error } = await supabaseClient.functions.invoke("ceb-invitation", {
+        body: {
+          action: "create",
+          ceb_id: Number(cebId),
+          assignment_role: assignmentRole,
+          max_uses: Number(maxUses),
+          expires_in_days: Number(expiresInDays),
+          target_email: targetEmail.trim() || null,
+        },
+      });
+      if (error) throw error;
+      if (!data || typeof data.code !== "string") throw new Error("Le serveur n’a pas retourné le code d’invitation.");
+      setCode(data.code);
+      setNotice({ kind: "ok", text: `Invitation créée. Elle expire le ${new Date(data.expires_at).toLocaleString("fr-FR")}.` });
+      await load();
+    } catch (error) {
+      setNotice({ kind: "error", text: error instanceof Error ? error.message : "Création de l’invitation impossible." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function revokeInvitation(invitation: CebInvitationRow) {
+    if (!supabaseClient || !window.confirm("Révoquer cette invitation ? Elle ne pourra plus être utilisée.")) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const { error } = await supabaseClient.rpc("revoke_ceb_invitation", { p_invitation_id: invitation.id });
+      if (error) throw error;
+      setInvitations((current) => current.map((item) => item.id === invitation.id
+        ? { ...item, revoked_at: new Date().toISOString() }
+        : item));
+      setNotice({ kind: "ok", text: "Invitation révoquée." });
+    } catch (error) {
+      setNotice({ kind: "error", text: error instanceof Error ? error.message : "Révocation impossible." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copyCode() {
+    try {
+      await navigator.clipboard.writeText(code);
+      setNotice({ kind: "ok", text: "Code copié. Il ne sera plus affiché après avoir quitté cette page." });
+    } catch (error) {
+      setNotice({ kind: "error", text: error instanceof Error ? `Copie impossible : ${error.message}` : "Copie impossible." });
+    }
+  }
+
+  const cebName = (id: number) => cebs.find((ceb) => ceb.id === id)?.nom || `CEB #${id}`;
+  const usable = (invitation: CebInvitationRow) =>
+    !invitation.revoked_at && invitation.use_count < invitation.max_uses && new Date(invitation.expires_at) > new Date();
+
+  return (
+    <div className="react-page react-content">
+      <PageTitle eyebrow="ÉQUIPE" title="Invitations des responsables CEB" detail="Les codes sont générés côté serveur, stockés sous forme hachée et affichés une seule fois." />
+      <NoticeBox notice={notice} />
+      <p><Link className="btn sec" to="/admin/equipe">Retour aux comptes responsables CEB</Link></p>
+      <Card><h2>Créer une invitation</h2>
+        <form className="react-form" onSubmit={(event) => void createInvitation(event)}>
+          <label>CEB *<select required value={cebId} onChange={(event) => setCebId(event.target.value)}><option value="">Choisir une CEB active</option>{cebs.filter((ceb) => ceb.is_active).map((ceb) => <option value={ceb.id} key={ceb.id}>{ceb.nom} · {PARISHES.find((parish) => parish.id === ceb.parish_id)?.name || "Paroisse"}</option>)}</select></label>
+          <div className="react-form-row">
+            <label>Fonction dans la CEB<select value={assignmentRole} onChange={(event) => {
+              const nextRole = event.target.value as "principal" | "adjoint";
+              setAssignmentRole(nextRole);
+              if (nextRole === "principal") setMaxUses("1");
+            }}><option value="principal">Responsable principal</option><option value="adjoint">Responsable adjoint</option></select></label>
+            <label>Utilisations autorisées<input type="number" min="1" max="25" required disabled={assignmentRole === "principal"} value={maxUses} onChange={(event) => setMaxUses(event.target.value)} /></label>
+          </div>
+          <div className="react-form-row">
+            <label>Expiration (jours)<input type="number" min="1" max="30" required value={expiresInDays} onChange={(event) => setExpiresInDays(event.target.value)} /></label>
+            <label>E-mail du destinataire (facultatif)<input type="email" value={targetEmail} onChange={(event) => setTargetEmail(event.target.value)} /></label>
+          </div>
+          <button className="btn" disabled={busy || !cebId}>{busy ? "Création…" : "Créer le code d’invitation"}</button>
+        </form>
+        {code && <div className="react-subsection"><h3>Code à transmettre</h3><p className="react-code">{code}</p><p className="mu">Copiez-le maintenant et transmettez-le au responsable. Le code brut ne sera pas conservé ni réaffiché.</p><button className="btn sec" onClick={() => void copyCode()}>Copier le code</button></div>}
+      </Card>
+      <Card><h2>Invitations enregistrées ({invitations.length})</h2>
+        {invitations.map((invitation) => <div className="react-admin-row" key={invitation.id}>
+          <div><b>{cebName(invitation.ceb_id)} · {invitation.assignment_role === "principal" ? "Principal" : "Adjoint"}</b><p className="mu">{invitation.target_email || "Tout compte pèlerin avec code"} · {invitation.use_count}/{invitation.max_uses} utilisation(s) · expire le {new Date(invitation.expires_at).toLocaleString("fr-FR")}</p></div>
+          <b>{usable(invitation) ? "Disponible" : invitation.revoked_at ? "Révoquée" : "Terminée"}</b>
+          {usable(invitation) && <button className="btn sm sec" disabled={busy} onClick={() => void revokeInvitation(invitation)}>Révoquer</button>}
+        </div>)}
+        {!invitations.length && <p className="mu">Aucune invitation créée.</p>}
+      </Card>
+    </div>
+  );
+}
+
+export function CebInvitationPage() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { user, authLoading, refreshSessionProfile } = useApp();
+  const [code, setCode] = useState(() => {
+    try { return sessionStorage.getItem("pop_ceb_invitation") || ""; } catch { return ""; }
+  });
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(null);
+
+  function updateCode(value: string) {
+    const normalized = value.toUpperCase().trim();
+    setCode(normalized);
+    try { sessionStorage.setItem("pop_ceb_invitation", normalized); } catch { /* Storage is optional. */ }
+  }
+
+  async function redeem(event: FormEvent) {
+    event.preventDefault();
+    if (!supabaseClient || !user) return setNotice({ kind: "error", text: "Connectez-vous avec un compte pèlerin avant d’utiliser ce code." });
+    setBusy(true);
+    setNotice(null);
+    try {
+      const { error } = await supabaseClient.functions.invoke("ceb-invitation", {
+        body: { action: "redeem", code },
+      });
+      if (error) throw error;
+      const refreshed = await refreshSessionProfile();
+      if (refreshed?.role !== "responsable_ceb") throw new Error("L’affectation'est enregistrée, mais le profil n’a pas pu être actualisé. Reconnectez-vous.");
+      try { sessionStorage.removeItem("pop_ceb_invitation"); } catch { /* Storage is optional. */ }
+      setNotice({ kind: "ok", text: "Invitation acceptée. Votre espace responsable CEB est activé." });
+      navigate("/admin", { replace: true });
+    } catch (error) {
+      setNotice({ kind: "error", text: error instanceof Error ? error.message : "Utilisation du code impossible." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (authLoading) return <div className="react-loading" role="status">Vérification de votre session…</div>;
+  return (
+    <div className="react-page react-content">
+      <PageTitle eyebrow="ACCÈS ÉQUIPE" title="Invitation responsable CEB" detail="Le code est à usage limité et doit être accepté depuis un compte pèlerin avec adresse e-mail confirmée." />
+      <Card className="react-narrow-card"><NoticeBox notice={notice} />
+        {!user ? <><p>Connectez-vous à votre compte pèlerin ou créez-en un, confirmez votre e-mail, puis revenez ici pour saisir le code.</p><Link className="btn" to="/connexion" state={{ from: { pathname: location.pathname, search: location.search } }}>Connexion / créer un compte</Link></> : user.role === "admin" || user.role === "paroisse" ? <p>Cette invitation doit être acceptée par un compte pèlerin, pas par un compte de gestion.</p> : user.role === "responsable_ceb" && !code ? <p>Votre compte a déjà un rôle responsable CEB. Vous pouvez ouvrir votre espace de gestion.</p> : (
+          <form className="react-form" onSubmit={(event) => void redeem(event)}>
+            <label>Code d’invitation<input required autoComplete="off" value={code} onChange={(event) => updateCode(event.target.value)} placeholder="CEB-…" /></label>
+            <button className="btn" disabled={busy || !code}>{busy ? "Vérification…" : "Accepter l’invitation"}</button>
+          </form>
+        )}
+      </Card>
     </div>
   );
 }
 
 export function AdminSettingsPage() {
-  const { user, meta, setMeta, syncToSupabase, syncFromSupabase } = useApp();
+  const { user, meta, setMeta, syncToSupabase, syncFromSupabase, demoMode, enableDemoMode, disableDemoMode } = useApp();
   const [notice, setNotice] = useState<Notice | null>(null);
   const [busy, setBusy] = useState(false);
   const [pilgrimage, setPilgrimage] = useState<PilgrimageKey>(
@@ -1711,7 +2618,15 @@ export function AdminSettingsPage() {
     <div className="react-page react-content">
       <PageTitle eyebrow="CONFIGURATION" title="Réglages de l’édition" detail="Les paramètres sont publiés et sauvegardés dans Supabase après synchronisation." />
       <NoticeBox notice={notice} />
-      <Card>
+            <Card>
+        <h2>Mode d?mo (donn?es fictives)</h2>
+        <p className="mu">Permet de tester l'application sans Supabase avec des inscriptions d'exemple. Aucune donn?e r?elle n'est envoy?e.</p>
+        <div className="react-actions">
+          {!demoMode ? <button className="btn" onClick={enableDemoMode}>Activer le mode d?mo</button> : <button className="btn sec" onClick={disableDemoMode}>D?sactiver le mode d?mo</button>}
+          <span className={`react-status ${demoMode ? "react-status-ok" : "react-status-warn"}`}>{demoMode ? "Mode d?mo actif" : "Mode d?mo inactif"}</span>
+        </div>
+      </Card>
+<Card>
         <form className="react-form" onSubmit={saveSettings}>
           <label>Pèlerinage publié<select value={pilgrimage} onChange={(event) => {
             const value = event.target.value as PilgrimageKey;
@@ -1781,6 +2696,59 @@ export function AdminSettingsPage() {
   );
 }
 
+export function AdminBadgesPage() {
+  const { user, records } = useApp();
+  const visible = useScopedRecords(records, user);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [pilgrimage, setPilgrimage] = useState("");
+  const [edition, setEdition] = useState("");
+  const [q, setQ] = useState("");
+  const editions = Array.from(new Set(visible.filter((r)=>!pilgrimage||r.pel===pilgrimage).map((r)=>r.ed))).sort((a,b)=>b-a);
+  const filtered = visible.filter((record) =>
+    (!pilgrimage || record.pel === pilgrimage) && (!edition || record.ed === Number(edition)) &&
+    (!q || `${record.nom} ${record.prenom} ${record.code} ${record.tel}`.toLocaleLowerCase("fr").includes(q.toLocaleLowerCase("fr")))
+  );
+
+  async function downloadAll() {
+    if (!filtered.length) { setNotice({ kind: "info", text: "Aucun badge ? g?n?rer." }); return; }
+    try {
+      const { jsPDF } = await import("jspdf");
+      const doc = new jsPDF(); // A4 portrait, 4 badges per page (2x2)
+      for (let i = 0; i < filtered.length; i++) {
+        const slot = i % 4;
+        if (i > 0 && slot === 0) doc.addPage();
+        const col = slot % 2;
+        const row = Math.floor(slot / 2);
+        const x = 10 + col * 96;
+        const y = 10 + row * 69;
+        await buildBadgePdfRecord(doc, filtered[i], x, y, 91, 61);
+      }
+      doc.save(`badges-${new Date().toISOString().slice(0,10)}.pdf`);
+      setNotice({ kind: "ok", text: `${filtered.length} badge(s) g?n?r?s (4 par page A4).` });
+    } catch (error) {
+      setNotice({ kind: "error", text: error instanceof Error ? `G?n?ration impossible : ${error.message}` : "G?n?ration impossible." });
+    }
+  }
+
+  return (
+    <div className="react-page react-content">
+      <PageTitle eyebrow="BADGES" title="Badges des p?lerins" detail="Aper?u des badges, t?l?chargement individuel ou par lot (4 badges par page A4)." />
+      <Card>
+        <NoticeBox notice={notice} />
+        <div className="react-form-row">
+          <label>P?lerinage<select value={pilgrimage} onChange={(e)=>{setPilgrimage(e.target.value); setEdition("");}}><option value="">Tous</option>{Object.values(PILGRIMAGES).map((it)=><option key={it.code} value={it.code}>{it.shortName}</option>)}</select></label>
+          <label>?dition<select value={edition} onChange={(e)=>setEdition(e.target.value)}><option value="">Toutes</option>{editions.map((y)=><option key={y} value={y}>{y}</option>)}</select></label>
+        </div>
+        <label>Recherche<input value={q} onChange={(e)=>setQ(e.target.value)} placeholder="Nom, code, t?l?phone" /></label>
+        <p className="mu">{filtered.length} badge(s) pr?ts.</p>
+        <div className="react-actions"><button className="btn" onClick={() => void downloadAll()}>T?l?charger tous les badges (A4, 4 par page)</button></div>
+      </Card>
+      {filtered.map((record) => <BadgeCard key={record.code} record={record} />)}
+      {!filtered.length && <Card><p className="mu">Aucun p?lerin pour ces filtres.</p></Card>}
+    </div>
+  );
+}
+
 export function AdminExportsPage() {
   const { user, records } = useApp();
   const visible = useScopedRecords(records, user);
@@ -1813,7 +2781,7 @@ export function AdminExportsPage() {
       PARISHES.find((parish) => parish.id === record.par)?.name || "",
       record.ceb || "",
       record.paiement || "",
-      record.statut,
+      canonicalStatus(record.statut),
     ].map(quote).join(";"));
     const blob = new Blob(["\uFEFF", [columns.map(quote).join(";"), ...rows].join("\r\n")], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -1966,114 +2934,132 @@ export function AdminExportsPage() {
 export function AdminAnalyticsPage() {
   const { user, records } = useApp();
   const scoped = useScopedRecords(records, user);
-  const active = scoped.filter((record) => record.statut !== "annulee");
-  const rows = (counts: Array<[string, number]>) => counts.map(([label, count]) => (
-    <div className="react-meter-row" key={label}>
-      <span>{label}</span>
-      <div><i style={{ width: `${active.length ? Math.max(2, count / active.length * 100) : 0}%` }} /></div>
-      <b>{count}</b>
-    </div>
-  ));
+  const active = scoped.filter((record) => !isCancelled(record.statut));
+  const maxCount = (arr: Array<[string, number]>) => Math.max(1, ...arr.map(([, n]) => n));
+
   const statusCounts: Array<[string, number]> = [
-    ["En attente", scoped.filter((record) => record.statut === "en_attente").length],
-    ["Validées", scoped.filter((record) => record.statut === "validee").length],
-    ["Annulées", scoped.filter((record) => record.statut === "annulee").length],
+    ["En attente", scoped.filter((record) => ["soumis", "a_corriger", "verifie_ceb", "en_attente"].includes(canonicalStatus(record.statut))).length],
+    ["Valid?es", scoped.filter((record) => canonicalStatus(record.statut) === "valide").length],
+    ["Annul?es", scoped.filter((record) => isCancelled(record.statut)).length],
   ];
   const pilgrimageCounts = Object.values(PILGRIMAGES).map((pilgrimage) => [
     pilgrimage.shortName,
     scoped.filter((record) => record.pel === pilgrimage.code).length,
   ] as [string, number]);
-  const parishCounts = PARISHES.map((parish) => [
-    `${parish.name} — ${parish.locality}`,
-    active.filter((record) => record.par === parish.id).length,
-  ] as [string, number]).filter(([, count]) => count > 0).sort((a, b) => b[1] - a[1]).slice(0, 12);
-  const genderCounts: Array<[string, number]> = [
-    ["Femmes", active.filter((record) => record.sexe === "F").length],
-    ["Hommes", active.filter((record) => record.sexe === "M").length],
-    ["Non renseigné", active.filter((record) => !record.sexe).length],
-  ];
-  const ageGroups: Array<[string, number]> = [
-    ["Moins de 13 ans", 0], ["13–17 ans", 0], ["18–25 ans", 0],
-    ["26–39 ans", 0], ["40–59 ans", 0], ["60 ans et plus", 0], ["Âge inconnu", 0],
-  ];
-  active.forEach((record) => {
-    const age = calculateAge(record.dob, record.ed);
-    const group = age === null ? 6 : age < 13 ? 0 : age < 18 ? 1 : age < 26 ? 2 : age < 40 ? 3 : age < 60 ? 4 : 5;
-    ageGroups[group][1] += 1;
+  const parishCounts = Array.from(active.reduce((map, record) => {
+    const label = PARISHES.find((parish) => parish.id === record.par)?.name || "Paroisse non d?finie";
+    map.set(label, (map.get(label) || 0) + 1);
+    return map;
+  }, new Map<string, number>()).entries()).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  const dayKeys = Array.from({ length: 14 }, (_, i) => {
+    const d = new Date(); d.setHours(0,0,0,0); d.setDate(d.getDate() - (13 - i));
+    return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
   });
-  const transportCounts: Array<[string, number]> = [
-    ["Bus", active.filter((record) => record.transport === "bus").length],
-    ["Bateau", active.filter((record) => record.transport === "bateau").length],
-  ];
+  const byDay = dayKeys.map((key) => scoped.filter((r) => typeof r.at === "string" && r.at.slice(0,10) === key).length);
+  const maxDay = Math.max(1, ...byDay);
+  const statusColors = ["#d4a017", "#16a34a", "#b45353"];
 
   return (
     <div className="react-page react-content">
-      <PageTitle eyebrow="ANALYSES" title="Statistiques" detail="Indicateurs calculés sur les dossiers présents dans le périmètre autorisé." />
-      <div className="react-stat-grid"><Stat label="Dossiers" value={scoped.length} /><Stat label="Dossiers actifs" value={active.length} /><Stat label="Validés" value={statusCounts[1][1]} /><Stat label="En attente" value={statusCounts[0][1]} /></div>
-      <div className="react-grid">
-        <Card><h2>Par statut</h2>{rows(statusCounts)}</Card>
-        <Card><h2>Par pèlerinage</h2>{rows(pilgrimageCounts)}</Card>
+      <PageTitle eyebrow="VUE D'ENSEMBLE" title="Statistiques" detail="L'essentiel des inscriptions en un coup d'oeil (barres, courbe, camembert, carte 3D)." />
+      <div className="react-stats">
+        <Stat value={scoped.length} label="Dossiers" />
+        <Stat value={statusCounts[1][1]} label="Valid?s" />
+        <Stat value={statusCounts[0][1]} label="En attente" />
+        <Stat value={statusCounts[2][1]} label="Annul?s" />
       </div>
       <div className="react-grid">
-        <Card><h2>Par genre</h2>{rows(genderCounts)}</Card>
-        <Card><h2>Par tranche d’âge à l’édition</h2>{rows(ageGroups)}</Card>
-        <Card><h2>Par transport</h2>{rows(transportCounts)}</Card>
+        <Card>
+          <h2>Par p?lerinage (barres verticales)</h2>
+          <p className="mu">Axe vertical: nombre d'inscrits ? Axe horizontal: p?lerinage</p>
+          <div style={{display:"flex",alignItems:"flex-end",gap:12,height:180,padding:"8px 0"}}>
+            {pilgrimageCounts.map(([label, count]) => (
+              <div key={label} style={{flex:1,textAlign:"center"}}>
+                <div style={{fontSize:12,fontWeight:700}}>{count}</div>
+                <div style={{height:`${Math.max(4,(count/maxCount(pilgrimageCounts))*130)}px`,background:"#2b6cb0",borderRadius:"6px 6px 0 0",margin:"4px 8px 0"}} />
+                <div style={{fontSize:11,marginTop:6}}>{label}</div>
+              </div>
+            ))}
+          </div>
+        </Card>
+        <Card>
+          <h2>R?partition par statut (camembert)</h2>
+          <div style={{display:"flex",alignItems:"center",gap:16,flexWrap:"wrap"}}>
+            <svg viewBox="0 0 42 42" width="160" height="160" aria-label="Camembert des statuts">
+              {(() => {
+                const total = Math.max(1, statusCounts.reduce((s,[,n])=>s+n,0));
+                let offset = 0;
+                return statusCounts.map(([,n],i) => {
+                  const pct = (n/total)*100;
+                  const el = <circle key={i} r="15.915" cx="21" cy="21" fill="transparent" stroke={statusColors[i]} strokeWidth="6" strokeDasharray={`${pct} ${100-pct}`} strokeDashoffset={-offset} />;
+                  offset += pct; return el;
+                });
+              })()}
+              <circle r="10" cx="21" cy="21" fill="white" />
+              <text x="21" y="22" textAnchor="middle" fontSize="5" fill="#334155" fontWeight="700">{scoped.length}</text>
+            </svg>
+            <div>
+              {statusCounts.map(([label,count],i)=>(<div key={label} style={{display:"flex",alignItems:"center",gap:8,margin:"6px 0"}}><span style={{width:12,height:12,background:statusColors[i],borderRadius:3,display:"inline-block"}} />{label}: <b>{count}</b></div>))}
+            </div>
+          </div>
+        </Card>
       </div>
-      <Card><h2>Paroisses les plus représentées</h2>{parishCounts.length ? rows(parishCounts) : <p className="mu">Aucune inscription paroissiale chargée.</p>}</Card>
-    </div>
-  );
-}
-
-export function AdminStructurePage() {
-  const { user, records, meta, setMeta } = useApp();
-  const [parishId, setParishId] = useState("");
-  const [cebName, setCebName] = useState("");
-  const [notice, setNotice] = useState<Notice | null>(null);
-  const scoped = useScopedRecords(records, user);
-  const active = scoped.filter((record) => record.statut !== "annulee");
-  const deaneries = Array.from(new Set(PARISHES.map((parish) => parish.deanery)));
-
-  function addCeb(event: FormEvent) {
-    event.preventDefault();
-    const name = cebName.trim();
-    if (!parishId || name.length < 2) {
-      setNotice({ kind: "error", text: "Choisissez une paroisse et saisissez un nom de CEB valide." });
-      return;
-    }
-    const parish = Number(parishId);
-    if (meta.ceb.some((ceb) => ceb.par === parish && ceb.nom.toLocaleLowerCase("fr") === name.toLocaleLowerCase("fr"))) {
-      setNotice({ kind: "error", text: "Cette CEB est déjà enregistrée pour cette paroisse." });
-      return;
-    }
-    setMeta((current) => ({ ...current, ceb: [...current.ceb, { par: parish, nom: name }] }));
-    setCebName("");
-    setNotice({ kind: "ok", text: "CEB ajoutée à la liste locale." });
-  }
-
-  return (
-    <div className="react-page react-content">
-      <PageTitle eyebrow="STRUCTURES" title="Diocèses, doyennés et paroisses" detail="Répartition des pèlerins selon la structure paroissiale." />
-      <div className="react-stat-grid"><Stat label="Doyennés" value={deaneries.length} /><Stat label="Paroisses" value={PARISHES.length} /><Stat label="Pèlerins actifs" value={active.length} /><Stat label="CEB enregistrées" value={meta.ceb.length} /></div>
-      {deaneries.map((deanery) => {
-        const parishes = PARISHES.filter((parish) => parish.deanery === deanery);
-        return <Card key={deanery}><h2>Doyenné de {deanery}</h2><div className="react-grid">{parishes.map((parish) => {
-          const members = active.filter((record) => record.par === parish.id);
-          const cebs = meta.ceb.filter((ceb) => ceb.par === parish.id);
-          return <div className="react-parish-card" key={parish.id}><b>{parish.name}</b><span>{parish.locality}</span><strong>{members.length} pèlerin(s)</strong><small>{cebs.length} CEB enregistrée(s)</small></div>;
-        })}</div></Card>;
-      })}
-      <Card><h2>Ajouter une CEB</h2><NoticeBox notice={notice} /><form className="react-form" onSubmit={addCeb}>
-        <label>Paroisse<select required value={parishId} onChange={(event) => setParishId(event.target.value)}><option value="">Choisir une paroisse</option>{PARISHES.map((parish) => <option key={parish.id} value={parish.id}>{parish.name} — {parish.locality}</option>)}</select></label>
-        <label>Nom de la CEB<input required value={cebName} onChange={(event) => setCebName(event.target.value)} /></label>
-        <button className="btn">Ajouter la CEB</button>
-      </form></Card>
+      <Card>
+        <h2>Inscriptions (14 jours) ? courbe</h2>
+        <p className="mu">Axe vertical: inscriptions ? Axe horizontal: jours</p>
+        <svg viewBox="0 0 560 180" width="100%" height="180" role="img" aria-label="Courbe des inscriptions sur 14 jours">
+          <line x1="30" y1="10" x2="30" y2="150" stroke="#cbd5e1" />
+          <line x1="30" y1="150" x2="540" y2="150" stroke="#cbd5e1" />
+          {[0, Math.ceil(maxDay/2), maxDay].map((tick, i) => <text key={i} x="4" y={150 - (tick/maxDay)*120 + 4} fontSize="10" fill="#64748b">{tick}</text>)}
+          {(() => {
+            const pts = byDay.map((v,i)=>{ const x=30 + (i*(510/13)); const y=150 - (v/maxDay)*120; return `${x},${y}`; }).join(" ");
+            return <>
+              <polyline fill="none" stroke="#2b6cb0" strokeWidth="2.5" points={pts} />
+              {byDay.map((v,i)=>{ const x=30 + (i*(510/13)); const y=150 - (v/maxDay)*120; return <circle key={i} cx={x} cy={y} r="3" fill="#2b6cb0"><title>{dayKeys[i]}: {v}</title></circle>; })}
+              {dayKeys.map((k,i)=> i%2===0 ? <text key={k} x={30 + (i*(510/13))} y="168" fontSize="8" fill="#64748b" textAnchor="middle">{k.slice(5)}</text> : null)}
+            </>;
+          })()}
+        </svg>
+      </Card>
+      <Card>
+        <h2>Paroisses les plus repr?sent?es (barres)</h2>
+        <p className="mu">Axe horizontal: nombre d'inscrits ? Axe vertical: paroisse</p>
+        {parishCounts.map(([label, count]) => (
+          <div className="react-meter-row" key={label}>
+            <span>{label}</span>
+            <div><i style={{ width: `${active.length ? Math.max(2, count / maxCount(parishCounts) * 100) : 0}%`, background: "#1f6f4a" }} /></div>
+            <b>{count}</b>
+          </div>
+        ))}
+        {!parishCounts.length && <p className="mu">Aucune donn?e.</p>}
+      </Card>
+      <Card>
+        <h2>Carte 3D des paroisses</h2>
+        <p className="mu">Hauteur des colonnes = nombre d'inscrits (vue 3D simplifi?e).</p>
+        <div style={{perspective:"700px", padding:"10px 0"}}>
+          <div style={{display:"flex",alignItems:"flex-end",gap:10,transform:"rotateX(18deg) rotateY(-10deg)",transformStyle:"preserve-3d",minHeight:180}}>
+            {parishCounts.slice(0,6).map(([label, count], i) => {
+              const h = 20 + (count / Math.max(1, parishCounts[0][1])) * 120;
+              const colors = ["#2b6cb0","#1f6f4a","#d4a017","#7c3aed","#dc6b2f","#0f766e"];
+              return (
+                <div key={label} style={{flex:1,textAlign:"center"}}>
+                  <div style={{fontSize:12,fontWeight:700}}>{count}</div>
+                  <div style={{height:h,background:`linear-gradient(180deg, ${colors[i%colors.length]}dd, ${colors[i%colors.length]})`,borderRadius:"4px 4px 0 0",boxShadow:"8px 8px 0 rgba(0,0,0,0.12)",margin:"4px 4px 0"}} />
+                  <div style={{fontSize:10,marginTop:8,lineHeight:1.2}}>{label.split(" ").slice(0,2).join(" ")}</div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+        {!parishCounts.length && <p className="mu">Aucune donn?e ? cartographier.</p>}
+      </Card>
     </div>
   );
 }
 
 export function AdminTransportPage() {
   const { user, records } = useApp();
-  const scoped = useScopedRecords(records, user).filter((record) => record.statut !== "annulee");
+  const scoped = useScopedRecords(records, user).filter((record) => !isCancelled(record.statut));
   const bus = scoped.filter((record) => record.transport === "bus");
   const boat = scoped.filter((record) => record.transport === "bateau");
   return (
@@ -2087,8 +3073,71 @@ export function AdminTransportPage() {
   );
 }
 
+function isLocalBackup(value: unknown): value is {
+  records: PilgrimRecord[];
+  meta: LocalMeta;
+} {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const backup = value as Record<string, unknown>;
+  if (backup.format !== "pelerinages-digital-backup" || backup.version !== 1 || !Array.isArray(backup.records)) return false;
+  if (!backup.meta || typeof backup.meta !== "object" || Array.isArray(backup.meta)) return false;
+  const meta = backup.meta as Record<string, unknown>;
+  if (
+    typeof meta.open !== "boolean" ||
+    !meta.tar || typeof meta.tar !== "object" || Array.isArray(meta.tar) ||
+    !meta.tarP || typeof meta.tarP !== "object" || Array.isArray(meta.tarP) ||
+    !Array.isArray(meta.pay) ||
+    !Array.isArray(meta.pn) ||
+    !Array.isArray(meta.acc) ||
+    !Array.isArray(meta.ceb) ||
+    !Number.isInteger(meta.seq) || Number(meta.seq) < 0
+  ) return false;
+  const isTariffSet = (value: unknown) => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+    const tariffs = value as Record<string, unknown>;
+    return ["badge", "transport", "hebergement", "repas"].every((key) =>
+      Number.isFinite(Number(tariffs[key])) && Number(tariffs[key]) >= 0,
+    );
+  };
+  const tariffGroups = meta.tarP as Record<string, unknown>;
+  if (!isTariffSet(meta.tar) || !Object.values(tariffGroups).every(isTariffSet)) return false;
+  const statuses = new Set(["brouillon", "soumis", "a_corriger", "verifie_ceb", "valide", "refuse", "annule", "en_attente", "validee", "annulee"]);
+  const validRecord = (record: unknown) => {
+    if (!record || typeof record !== "object" || Array.isArray(record)) return false;
+    const row = record as Record<string, unknown>;
+    return typeof row.code === "string" &&
+      /^(POP-ZIG|JMJ|TEM|ENF)-\d{4}-[A-Za-z0-9-]{3,24}$/.test(row.code) &&
+      typeof row.pel === "string" && Object.prototype.hasOwnProperty.call(PILGRIMAGES, row.pel) &&
+      Number.isInteger(row.ed) && Number(row.ed) >= 2000 && Number(row.ed) <= 2099 &&
+      typeof row.nom === "string" && typeof row.prenom === "string" &&
+      typeof row.dob === "string" && /^\d{4}-\d{2}-\d{2}$/.test(row.dob) &&
+      typeof row.tel === "string" && isValidSenegalPhone(row.tel) &&
+      Number.isInteger(row.par) && (row.par === 0 || PARISHES.some((parish) => parish.id === row.par)) &&
+      typeof row.statut === "string" && statuses.has(row.statut) &&
+      (row.transport === "bus" || row.transport === "bateau") &&
+      typeof row.paiement === "string" && typeof row.at === "string" &&
+      (row.photo === undefined || typeof row.photo === "string");
+  };
+  const validPayment = (payment: unknown) => {
+    if (!payment || typeof payment !== "object" || Array.isArray(payment)) return false;
+    const row = payment as Record<string, unknown>;
+    return typeof row.code === "string" && typeof row.date === "string" &&
+      Number.isFinite(Number(row.montant)) && typeof row.mode === "string" && typeof row.type === "string";
+  };
+  const validPaymentNumber = (number: unknown) => {
+    if (!number || typeof number !== "object" || Array.isArray(number)) return false;
+    const row = number as Record<string, unknown>;
+    return Number.isInteger(row.id) && Number.isInteger(row.slot) &&
+      (row.op === "wave" || row.op === "orange_money") && typeof row.num === "string" &&
+      typeof row.label === "string" && Number.isFinite(Number(row.cap)) && Number(row.cap) >= 0 && typeof row.manual === "boolean";
+  };
+  return backup.records.every(validRecord) &&
+    meta.pay.every(validPayment) &&
+    meta.pn.every(validPaymentNumber);
+}
+
 export function AdminExchangesPage() {
-  const { user, records, meta, setRecords } = useApp();
+  const { user, records, meta, setRecords, setMeta } = useApp();
   const [message, setMessage] = useState("");
   const [notice, setNotice] = useState<Notice | null>(null);
   const scoped = useScopedRecords(records, user);
@@ -2120,6 +3169,49 @@ export function AdminExchangesPage() {
       setNotice({ kind: "ok", text: "Message copié." });
     } catch (error) {
       setNotice({ kind: "error", text: error instanceof Error ? `Copie impossible : ${error.message}` : "Copie impossible. Sélectionnez le texte manuellement." });
+    }
+  }
+
+  function downloadBackup() {
+    if (user?.role !== "admin") {
+      setNotice({ kind: "error", text: "Seul l’administrateur général peut créer une sauvegarde complète." });
+      return;
+    }
+    const backup = {
+      format: "pelerinages-digital-backup",
+      version: 1,
+      createdAt: new Date().toISOString(),
+      records,
+      meta,
+    };
+    const blob = new Blob([JSON.stringify(backup)], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `sauvegarde-pelerinages-${new Date().toISOString().slice(0, 10)}.json`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+    setNotice({ kind: "ok", text: "Sauvegarde complète téléchargée. Elle contient des données personnelles et doit être conservée dans un emplacement sécurisé." });
+  }
+
+  async function restoreBackup(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    if (!file) return;
+    setNotice(null);
+    try {
+      if (user?.role !== "admin") throw new Error("Seul l’administrateur général peut restaurer une sauvegarde.");
+      if (file.size > 50 * 1024 * 1024) throw new Error("Le fichier dépasse la limite de 50 Mo.");
+      if (!window.confirm("La restauration remplacera les inscriptions et réglages locaux de ce navigateur. Les données Supabase ne seront pas modifiées. Continuer ?")) return;
+      const parsed: unknown = JSON.parse(await file.text());
+      if (!isLocalBackup(parsed)) throw new Error("Le fichier n’est pas une sauvegarde Pèlerinages Digital valide.");
+      setRecords(() => parsed.records);
+      setMeta(() => parsed.meta);
+      setNotice({ kind: "ok", text: `Sauvegarde restaurée : ${parsed.records.length} dossier(s) et réglages locaux. Utilisez ensuite la synchronisation pour envoyer les données vers Supabase.` });
+    } catch (error) {
+      setNotice({ kind: "error", text: error instanceof Error ? error.message : "Restauration impossible." });
+    } finally {
+      input.value = "";
     }
   }
 
@@ -2172,7 +3264,7 @@ export function AdminExchangesPage() {
           duplicates += 1;
           return;
         }
-        imported.push({ ...record, statut: "en_attente", remoteSync: "pending" });
+        imported.push({ ...record, statut: "soumis", remoteSync: "pending" });
       });
       if (imported.length) setRecords((current) => [...current, ...imported]);
       setNotice({
@@ -2188,6 +3280,7 @@ export function AdminExchangesPage() {
     <div className="react-page react-content">
       <PageTitle eyebrow="ÉCHANGES" title="Transfert et sauvegarde des inscriptions" detail="Importez ou exportez des messages entre pèlerins, paroisses et administration." />
       <NoticeBox notice={notice} />
+      {user?.role === "admin" && <Card><h2>Sauvegarde complète</h2><p className="mu">La sauvegarde inclut les inscriptions, photos, paiements et réglages présents dans ce navigateur. Elle contient des données personnelles : stockez-la de façon sécurisée.</p><div className="react-actions"><button className="btn" onClick={downloadBackup}>Télécharger une sauvegarde</button><label className="btn sec react-file-button">Restaurer une sauvegarde<input type="file" accept="application/json,.json" onChange={(event) => void restoreBackup(event)} /></label></div><p className="mu">La restauration remplace les données locales de ce navigateur uniquement; elle ne modifie pas directement Supabase.</p></Card>}
       <Card><h2>Exporter {scoped.length} inscription(s)</h2><p className="mu">La photo n’est pas incluse. Le transfert s’effectue uniquement quand vous copiez ou partagez le texte.</p><div className="react-actions"><button className="btn" onClick={exportText}>Générer le message d’échange</button>{message.startsWith("POPDIG1:") && <button className="btn sec" onClick={() => void copyText()}>Copier</button>}</div>{message.startsWith("POPDIG1:") && <label className="react-form">Message d’échange<textarea rows={4} readOnly value={message} onFocus={(event) => event.target.select()} /></label>}</Card>
       <Card><h2>Importer un message reçu</h2><form className="react-form" onSubmit={importText}><label>Message POPDIG1<textarea rows={4} required value={message} onChange={(event) => setMessage(event.target.value)} placeholder="POPDIG1:…" /></label><button className="btn">Importer les inscriptions</button></form></Card>
     </div>
@@ -2212,30 +3305,84 @@ export function HelpPage() {
   );
 }
 
-function BadgeCard({ record }: { record: PilgrimRecord }) {
-  async function makePdf() {
-    const { jsPDF } = await import("jspdf");
-    const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: [90, 55] });
-    doc.setFillColor(22, 57, 103);
-    doc.roundedRect(3, 3, 84, 49, 4, 4, "F");
-    doc.setTextColor(255, 255, 255);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(9);
-    doc.text(PILGRIMAGES[record.pel].shortName.toLocaleUpperCase("fr"), 8, 12);
-    doc.setFontSize(15);
-    doc.text(`${record.prenom} ${record.nom}`.slice(0, 30), 8, 25);
-    doc.setFontSize(9);
-    doc.text(`Édition ${record.ed}`, 8, 33);
-    doc.text(`Code : ${record.code}`, 8, 41);
-    doc.text(`Paroisse : ${PARISHES.find((parish) => parish.id === record.par)?.name || "—"}`.slice(0, 50), 8, 47);
-    doc.save(`badge-${record.code}.pdf`);
+async function buildBadgePdfRecord(doc: any, record: PilgrimRecord, x: number, y: number, w=91, h=61) {
+  const parish = PARISHES.find((p) => p.id === record.par);
+  doc.setFillColor(22, 57, 103);
+  doc.roundedRect(x, y, w, h, 3, 3, "F");
+  doc.setTextColor(255, 255, 255);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(8);
+  doc.text(PILGRIMAGES[record.pel].shortName.toLocaleUpperCase("fr"), x + 4, y + 8);
+  doc.setFontSize(11);
+  doc.text(`${record.prenom} ${record.nom}`.slice(0, 30), x + 4, y + 20);
+  doc.setFontSize(7.5);
+  doc.text(`?dition ${record.ed}  ?  ${record.code}`, x + 4, y + 28);
+  doc.text(`Paroisse: ${parish?.name || "?"}`.slice(0, 44), x + 4, y + 36);
+  doc.text(`Doyenn?: ${parish?.deanery || "?"}  ?  ${record.transport === "bateau" ? "Bateau" : "Bus"}`, x + 4, y + 43);
+  if (record.photo) {
+    try { doc.addImage(record.photo, "JPEG", x + w - 24, y + 6, 20, 24); } catch { /* ignore */ }
+  } else {
+    doc.setDrawColor(255,255,255); doc.rect(x + w - 24, y + 6, 20, 24); doc.setFontSize(6); doc.text("PHOTO", x + w - 18, y + 20);
   }
-  return   <Card className="react-badge-row"><div><h3>{record.prenom} {record.nom}</h3><p className="mu">{record.code} · {record.ed}</p></div><button className="btn sec" onClick={() => void makePdf()}>Télécharger badge PDF</button></Card>;
+  doc.setFontSize(6);
+  doc.text("P?lerinages Digital ? Ziguinchor", x + 4, y + h - 4);
+}
+
+async function downloadBadgePdf(record: PilgrimRecord) {
+  const { jsPDF } = await import("jspdf");
+  const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: [100, 70] });
+  await buildBadgePdfRecord(doc, record, 4.5, 4.5, 91, 61);
+  doc.save(`badge-${record.code}.pdf`);
+}
+
+async function downloadParentalAuthorizationPdf(record: PilgrimRecord) {
+  const { jsPDF } = await import("jspdf");
+  const doc = new jsPDF();
+  const parish = PARISHES.find((p) => p.id === record.par);
+  const tut = (record.tut || {}) as Record<string, string>;
+  doc.setFont("helvetica", "bold"); doc.setFontSize(14);
+  doc.text("AUTORISATION PARENTALE / TUTELLE", 105, 18, { align: "center" });
+  doc.setFontSize(10); doc.setFont("helvetica", "normal");
+  doc.text(`P?lerinage : ${PILGRIMAGES[record.pel].name} ? ?dition ${record.ed}`, 14, 32);
+  doc.text(`P?lerin : ${record.prenom} ${record.nom} (${record.sexe || "?"})`, 14, 40);
+  doc.text(`Date de naissance : ${record.dob}   Code : ${record.code}`, 14, 48);
+  doc.text(`Paroisse : ${parish?.name || "?"} (${parish?.locality || ""})   CEB : ${record.ceb || "?"}`, 14, 56);
+  doc.line(14, 62, 196, 62);
+  doc.setFont("helvetica", "bold"); doc.text("Repr?sentant l?gal", 14, 72); doc.setFont("helvetica", "normal");
+  doc.text(`Nom : ${tut.nom || "?"}    Lien : ${tut.lien || "?"}`, 14, 80);
+  doc.text(`T?l?phone : ${tut.tel || "?"}`, 14, 88);
+  doc.text(`Adulte accompagnateur : ${tut.acc || "?"}    T?l. : ${tut.accTel || "?"}`, 14, 96);
+  doc.line(14, 104, 196, 104);
+  doc.setFont("helvetica", "bold"); doc.text("D?claration", 14, 114); doc.setFont("helvetica", "normal");
+  const body = `Je soussign?(e) ${tut.nom || "________________"}, ${tut.lien || "repr?sentant l?gal"} du/de la mineur(e) nomm?(e) ci-dessus, autorise sa participation au p?lerinage indiqu?. J?atteste avoir pris connaissance des conditions d?organisation et m?engage ? ?tre joignable au num?ro indiqu?.`;
+  doc.splitTextToSize(body, 180).forEach((line: string, i: number) => doc.text(line, 14, 124 + i * 6));
+  doc.text(`Consentement : ${tut.consent ? "OUI" : "NON"}`, 14, 154);
+  doc.text(`Signature ?lectronique (nom saisi) : ${tut.sign || "?"}`, 14, 162);
+  doc.text(`Date : ${new Date(record.at).toLocaleDateString("fr-FR")}`, 14, 170);
+  doc.line(14, 200, 90, 200); doc.text("Signature du repr?sentant l?gal", 14, 206);
+  doc.line(120, 200, 196, 200); doc.text("Cachet / Responsable paroisse", 120, 206);
+  doc.setFontSize(8); doc.text("Document g?n?r? par P?lerinages Digital ? ? pr?senter si demand?.", 105, 285, { align: "center" });
+  doc.save(`autorisation-parentale-${record.code}.pdf`);
+}
+
+function BadgeCard({ record }: { record: PilgrimRecord }) {
+  const isMinor = (() => { const a = calculateAge(record.dob, record.ed); return a !== null && a < 18; })();
+  return <Card className="react-badge-row">
+    <div><h3>{record.prenom} {record.nom}</h3><p className="mu">{record.code} ? {record.ed} ? {PILGRIMAGES[record.pel].shortName}</p></div>
+    <div className="react-actions">
+      <button className="btn sec" onClick={() => void downloadBadgePdf(record)}>T?l?charger badge PDF</button>
+      {isMinor && <button className="btn sec" onClick={() => void downloadParentalAuthorizationPdf(record)}>Autorisation parentale (PDF)</button>}
+    </div>
+  </Card>;
 }
 
 function useScopedRecords(records: PilgrimRecord[], user: AccountProfile | null) {
   return useMemo(
-    () => user?.role === "paroisse" ? records.filter((record) => record.par === user.par) : records,
+    () => user?.role === "responsable_ceb"
+      ? records.filter((record) => record.cebId !== undefined && user.cebIds?.includes(record.cebId))
+      : user?.role === "paroisse"
+        ? records.filter((record) => record.par === user.par)
+        : records,
     [records, user],
   );
 }
@@ -2245,8 +3392,17 @@ function PageTitle({ eyebrow, title, detail }: { eyebrow: string; title: string;
 }
 
 function StatusBadge({ status }: { status: RegistrationStatus }) {
-  const label = status === "validee" ? "Validée" : status === "annulee" ? "Annulée" : "En attente";
-  return <span className={`react-status ${status}`}>{label}</span>;
+  const normalized = canonicalStatus(status);
+  const labels: Record<string, string> = {
+    brouillon: "Brouillon",
+    soumis: "Soumis",
+    a_corriger: "À corriger",
+    verifie_ceb: "Vérifié par la CEB",
+    valide: "Validé",
+    refuse: "Refusé",
+    annule: "Annulé",
+  };
+  return <span className={`react-status ${normalized}`}>{labels[normalized] || "En attente"}</span>;
 }
 
 function Stat({ label, value }: { label: string; value: number }) {

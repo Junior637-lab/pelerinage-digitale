@@ -17,9 +17,10 @@ import {
   type PaymentNumber,
   type PaymentRecord,
   type PilgrimRecord,
+  type PilgrimageCampaign,
   type UserRole,
 } from "./domain";
-import { readMeta, readPilgrims, writeMeta, writePilgrims } from "./storage";
+import { readDemoMode, readMeta, readPilgrims, writeDemoMode, writeMeta, writePilgrims } from "./storage";
 import { supabaseClient } from "./supabaseClient";
 
 interface ProfileRow {
@@ -50,12 +51,16 @@ interface AppContextValue {
   client: typeof supabaseClient;
   user: AccountProfile | null;
   publishedEdition: { pel: PilgrimRecord["pel"]; ed: number } | null;
+  campaigns: PilgrimageCampaign[];
+  activeCampaign: PilgrimageCampaign | null;
+  reloadCampaigns: () => Promise<void>;
   authLoading: boolean;
   authMessage: string;
   passwordRecoveryMode: boolean;
   publicConfigMessage: string;
   records: PilgrimRecord[];
   meta: LocalMeta;
+  demoMode: boolean;
   setRecords: (updater: (current: PilgrimRecord[]) => PilgrimRecord[]) => void;
   setMeta: (updater: (current: LocalMeta) => LocalMeta) => void;
   setAuthMessage: (message: string) => void;
@@ -71,6 +76,25 @@ interface AppContextValue {
     phone: string;
     password: string;
   }) => Promise<string>;
+  signUpAdmin: (values: {
+    prenom: string;
+    nom: string;
+    email: string;
+    phone: string;
+    password: string;
+  }) => Promise<string>;
+  signUpResponsable: (values: {
+    prenom: string;
+    nom: string;
+    email: string;
+    phone: string;
+    password: string;
+    parishId: number | null;
+    cebId: number | null;
+    cebName?: string;
+    motif: string;
+  }) => Promise<string>;
+  refreshSessionProfile: () => Promise<AccountProfile | null>;
   updateMyProfile: (values: { prenom: string; nom: string; phone: string }) => Promise<void>;
   listStaffProfiles: () => Promise<StaffProfile[]>;
   updateStaffProfile: (userId: string, role: UserRole, parishId: number | null, status: StaffProfile["status"]) => Promise<void>;
@@ -78,6 +102,8 @@ interface AppContextValue {
   syncMyRecords: () => Promise<number>;
   syncFromSupabase: () => Promise<{ added: number; updated: number; payments: number }>;
   syncToSupabase: () => Promise<{ registrations: number; payments: number }>;
+  enableDemoMode: () => void;
+  disableDemoMode: () => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -93,6 +119,27 @@ function authErrorMessage(error: unknown): string {
   return raw;
 }
 
+async function edgeFunctionErrorMessage(error: unknown): Promise<string | null> {
+  if (typeof error !== "object" || error === null || !("context" in error)) return null;
+  const response = error.context;
+  if (!(response instanceof Response)) return null;
+
+  try {
+    const body: unknown = await response.clone().json();
+    if (
+      typeof body === "object" &&
+      body !== null &&
+      "error" in body &&
+      typeof body.error === "string"
+    ) {
+      return body.error;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 function profileAccount(user: User, profile: ProfileRow): AccountProfile {
   return {
     id: user.id,
@@ -102,7 +149,10 @@ function profileAccount(user: User, profile: ProfileRow): AccountProfile {
       user.email ||
       "Utilisateur",
     role: profile.role,
+    status: (profile.status as AccountProfile["status"]) || "active",
     par: profile.parish_id,
+    cebIds: [],
+    cebNames: [],
     email: user.email || profile.email || "",
     phone: profile.phone || "",
     prenom: profile.prenom || "",
@@ -140,6 +190,7 @@ function toSupabaseRecord(record: PilgrimRecord) {
     user_id: record.uid || null,
     pel: record.pel,
     ed: record.ed,
+    campaign_id: record.campaignId || null,
     nom: record.nom,
     prenom: record.prenom,
     sexe: record.sexe || "",
@@ -150,6 +201,7 @@ function toSupabaseRecord(record: PilgrimRecord) {
     email: record.email || "",
     parish_id: Number(record.par) || 0,
     ceb: record.ceb || "",
+    ceb_id: record.cebId || null,
     groupe: record.groupe || "",
     transport: record.transport,
     heb: Boolean(record.heb),
@@ -187,10 +239,13 @@ export function fromSupabaseRecord(row: Record<string, unknown>): PilgrimRecord 
   const pel = typeof row.pel === "string" && row.pel in PILGRIMAGES
     ? (row.pel as PilgrimRecord["pel"])
     : "POPENGUINE";
-  const status =
-    row.statut === "validee" || row.statut === "annulee"
-      ? row.statut
-      : "en_attente";
+  const statuses = [
+    "brouillon", "soumis", "a_corriger", "verifie_ceb", "valide",
+    "refuse", "annule", "en_attente", "validee", "annulee",
+  ] as const;
+  const status = statuses.includes(row.statut as typeof statuses[number])
+    ? row.statut as typeof statuses[number]
+    : "en_attente";
   const rawDeclaration = row.dpay && typeof row.dpay === "object"
     ? row.dpay as Record<string, unknown>
     : null;
@@ -206,7 +261,7 @@ export function fromSupabaseRecord(row: Record<string, unknown>): PilgrimRecord 
           ? rawDeclaration.number
           : typeof rawDeclaration.num === "string" ? rawDeclaration.num : "",
         date: typeof rawDeclaration.date === "string" ? rawDeclaration.date : "",
-        status: declarationStatus === "ok" || declarationStatus === "rej" || declarationStatus === "auto"
+        status: declarationStatus === "ok" || declarationStatus === "rej" || declarationStatus === "auto" || declarationStatus === "verifie_ceb"
           ? declarationStatus
           : "pend",
         reason: typeof rawDeclaration.reason === "string"
@@ -222,7 +277,9 @@ export function fromSupabaseRecord(row: Record<string, unknown>): PilgrimRecord 
     tel: typeof row.tel === "string" ? row.tel : "",
     pel,
     ed: Number(row.ed) || 2026,
+    campaignId: Number(row.campaign_id) || undefined,
     par: Number(row.parish_id) || 0,
+    cebId: Number(row.ceb_id) || undefined,
     statut: status,
     transport: row.transport === "bateau" ? "bateau" : "bus",
     paiement: typeof row.paiement === "string" ? row.paiement : "especes",
@@ -252,7 +309,7 @@ export function fromSupabaseRecord(row: Record<string, unknown>): PilgrimRecord 
   };
 }
 
-function toPaymentRecord(row: Record<string, unknown>, id: number): PaymentRecord | null {
+export function toPaymentRecord(row: Record<string, unknown>, id: number): PaymentRecord | null {
   if (
     typeof row.code !== "string" ||
     typeof row.paid_at !== "string" ||
@@ -280,11 +337,21 @@ function toPaymentRecord(row: Record<string, unknown>, id: number): PaymentRecor
   };
 }
 
+const DEMO_RECORDS: PilgrimRecord[] = [
+  { code:"POP-ZIG-2026-DEMO01", pel:"POPENGUINE", ed:2026, nom:"DIOUF", prenom:"Awa", dob:"1998-04-12", tel:"771234501", par:1, sexe:"F", statut:"valide", transport:"bus", paiement:"wave", at:new Date(Date.now()-86400000*2).toISOString(), ceb:"Saint Michel", groupe:"Jeunes", cu:"Marie Diouf", cutel:"771000001", photo:"", dpay:{mode:"wave",ref:"WV-DEMO-001",payer:"771234501",amount:5000,numberId:3,number:"771111111",date:new Date(Date.now()-86400000*2).toISOString(),status:"ok"} },
+  { code:"POP-ZIG-2026-DEMO02", pel:"POPENGUINE", ed:2026, nom:"SAGNA", prenom:"Jean", dob:"2008-09-03", tel:"781234502", par:2, sexe:"M", statut:"soumis", transport:"bateau", paiement:"orange_money", at:new Date(Date.now()-86400000*5).toISOString(), ceb:"Sainte Famille", cu:"Paul Sagna", cutel:"781000002", photo:"", dpay:{mode:"orange_money",ref:"OM-DEMO-002",payer:"781234502",amount:5000,numberId:1,number:"771222222",date:new Date(Date.now()-86400000*5).toISOString(),status:"pend"} },
+  { code:"JMJ-2026-DEMO03", pel:"JMJ", ed:2026, nom:"BADJI", prenom:"Mariam", dob:"2004-01-20", tel:"761234503", par:11, sexe:"F", statut:"valide", transport:"bus", paiement:"especes", at:new Date(Date.now()-86400000*1).toISOString(), ceb:"Notre-Dame", cu:"Fatou Badji", cutel:"761000003", photo:"" },
+  { code:"TEM-2026-DEMO04", pel:"TEMENTO", ed:2026, nom:"CAMARA", prenom:"Ibrahima", dob:"1985-07-15", tel:"701234504", par:20, sexe:"M", statut:"verifie_ceb", transport:"bus", paiement:"wave", at:new Date(Date.now()-86400000*8).toISOString(), ceb:"Saint Pierre", cu:"Ousmane Camara", cutel:"701000004", photo:"", dpay:{mode:"wave",ref:"WV-DEMO-004",payer:"701234504",amount:3000,numberId:3,number:"771111111",date:new Date(Date.now()-86400000*8).toISOString(),status:"ok"} },
+  { code:"ENF-2026-DEMO05", pel:"ENFANTS", ed:2026, nom:"NDIAYE", prenom:"Fatou", dob:"2015-11-02", tel:"771234505", par:21, sexe:"F", statut:"soumis", transport:"bus", paiement:"especes", at:new Date().toISOString(), ceb:"Sainte Therese", cu:"Aminata Ndiaye", cutel:"771000005", photo:"", tut:{nom:"Aminata Ndiaye",tel:"771000005",lien:"mere",consent:true,sign:"Aminata Ndiaye"} },
+];
+
 export function AppProvider({ children }: { children: ReactNode }) {
   const [records, setRecordsState] = useState(readPilgrims);
   const [meta, setMetaState] = useState(readMeta);
   const [user, setUser] = useState<AccountProfile | null>(null);
   const [publishedEdition, setPublishedEdition] = useState<{ pel: PilgrimRecord["pel"]; ed: number } | null>(null);
+  const [campaigns, setCampaigns] = useState<PilgrimageCampaign[]>([]);
+  const [demoMode, setDemoMode] = useState<boolean>(() => readDemoMode());
   const [authLoading, setAuthLoading] = useState(true);
   const [authMessage, setAuthMessage] = useState("");
   const [publicConfigMessage, setPublicConfigMessage] = useState("");
@@ -422,28 +489,79 @@ export function AppProvider({ children }: { children: ReactNode }) {
               "Administrateur",
           },
         });
-        if (error) throw error;
+        if (error) {
+          throw new Error((await edgeFunctionErrorMessage(error)) || authErrorMessage(error));
+        }
         profile = await getProfile(user);
       } else if (!profile) {
-        await ensurePilgrimProfile(user);
+        if (user.user_metadata?.role === "responsable_ceb") {
+          const metaData = user.user_metadata;
+          const { error: reqErr } = await supabaseClient.rpc("register_responsable_request", {
+            p_nom: metaData.nom || "",
+            p_prenom: metaData.prenom || "",
+            p_phone: metaData.phone || "",
+            p_parish_id: metaData.parish_id ? Number(metaData.parish_id) : null,
+            p_ceb_id: metaData.ceb_id ? Number(metaData.ceb_id) : null,
+            p_motif: metaData.motif || "",
+            p_ceb_name: metaData.ceb_name || null,
+          });
+          if (reqErr) throw reqErr;
+        } else if (user.user_metadata?.role === "admin") {
+          const metaData = user.user_metadata;
+          const { error: adminErr } = await supabaseClient.rpc("register_owner_admin", {
+            p_nom: metaData.nom || "",
+            p_prenom: metaData.prenom || "",
+            p_phone: metaData.phone || "",
+          });
+          if (adminErr) throw adminErr;
+        } else {
+          await ensurePilgrimProfile(user);
+        }
         profile = await getProfile(user);
       }
 
       if (
         !profile ||
-        profile.status !== "active" ||
-        !["admin", "paroisse", "pelerin"].includes(profile.role) ||
-        (profile.role === "paroisse" && !profile.parish_id)
+        profile.status === "disabled" ||
+        !["admin", "paroisse", "responsable_ceb", "pelerin"].includes(profile.role) ||
+        (profile.role === "paroisse" && !profile.parish_id) ||
+        (profile.status === "pending" && profile.role !== "responsable_ceb")
       ) {
         setUser(null);
         setAuthMessage(
-          "Compte connecté, mais aucun profil actif autorisé n’a été trouvé. Vérifiez votre accès auprès d’un administrateur.",
+          profile?.status === "disabled"
+            ? "Ce compte a été désactivé par l’administrateur."
+            : "Compte connecté, mais aucun profil actif autorisé n’a été trouvé. Vérifiez votre accès auprès d’un administrateur.",
         );
         setAuthLoading(false);
         return null;
       }
 
       const account = profileAccount(user, profile);
+      if (profile.role === "responsable_ceb" && profile.status === "active") {
+        const { data: assignments, error: assignmentError } = await supabaseClient
+          .from("ceb_responsables")
+          .select("ceb_id, ceb(nom)")
+          .eq("user_id", user.id)
+          .eq("status", "active");
+        if (assignmentError) throw assignmentError;
+        const cebIds = (assignments || []).map((assignment) => Number(assignment.ceb_id)).filter(Number.isInteger);
+        const cebNames = (assignments || [])
+          .map((assignment) => {
+            const rel = assignment.ceb as { nom?: string } | Array<{ nom?: string }> | null;
+            if (Array.isArray(rel)) return rel[0]?.nom || "";
+            return rel?.nom || "";
+          })
+          .filter(Boolean);
+        if (!cebIds.length) {
+          account.status = "pending";
+          account.cebIds = [];
+          account.cebNames = [];
+        } else {
+          account.cebIds = cebIds;
+          account.cebNames = cebNames;
+        }
+      }
       setUser(account);
       setAuthMessage("");
       return account;
@@ -455,6 +573,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setAuthLoading(false);
     }
   }, []);
+
+  const refreshSessionProfile = useCallback(async () => {
+    if (!supabaseClient) return null;
+    const { data, error } = await supabaseClient.auth.getSession();
+    if (error) throw error;
+    return activateSession(data.session);
+  }, [activateSession]);
 
   useEffect(() => {
     if (!supabaseClient) {
@@ -561,6 +686,95 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return "Compte pèlerin créé. Connectez-vous avec votre adresse e-mail et votre mot de passe.";
   }, []);
 
+  const signUpAdmin = useCallback(async (values: {
+    prenom: string;
+    nom: string;
+    email: string;
+    phone: string;
+    password: string;
+  }) => {
+    if (!supabaseClient) throw new Error("Supabase n’est pas configuré.");
+    const { data, error } = await supabaseClient.auth.signUp({
+      email: values.email.trim().toLowerCase(),
+      password: values.password,
+      options: {
+        data: {
+          display_name: `${values.prenom} ${values.nom}`.trim(),
+          prenom: values.prenom.trim(),
+          nom: values.nom.trim(),
+          phone: values.phone.trim(),
+          role: "admin",
+        },
+      },
+    });
+    if (error) throw new Error(authErrorMessage(error));
+    if (!data.session || !data.user) {
+      return "Compte administrateur créé. Confirmez votre adresse e-mail, puis connectez-vous (limite de 3 administrateurs).";
+    }
+    const { error: adminError } = await supabaseClient.rpc("register_owner_admin", {
+      p_nom: values.nom.trim(),
+      p_prenom: values.prenom.trim(),
+      p_phone: values.phone.trim(),
+    });
+    if (adminError) {
+      await supabaseClient.auth.signOut().catch(() => undefined);
+      throw adminError;
+    }
+    const { error: signOutError } = await supabaseClient.auth.signOut();
+    if (signOutError) throw signOutError;
+    setUser(null);
+    return "Compte administrateur créé avec succès. Vous pouvez maintenant vous connecter.";
+  }, []);
+
+  const signUpResponsable = useCallback(async (values: {
+    prenom: string;
+    nom: string;
+    email: string;
+    phone: string;
+    password: string;
+    parishId: number | null;
+    cebId: number | null;
+    cebName?: string;
+    motif: string;
+  }) => {
+    if (!supabaseClient) throw new Error("Supabase n’est pas configuré.");
+    const { data, error } = await supabaseClient.auth.signUp({
+      email: values.email.trim().toLowerCase(),
+      password: values.password,
+      options: {
+        data: {
+          display_name: `${values.prenom} ${values.nom}`.trim(),
+          prenom: values.prenom.trim(),
+          nom: values.nom.trim(),
+          phone: values.phone.trim(),
+          role: "responsable_ceb",
+          parish_id: values.parishId,
+          ceb_id: values.cebId,
+          ceb_name: values.cebName?.trim() || null,
+          motif: values.motif.trim(),
+        },
+      },
+    });
+    if (error) throw new Error(authErrorMessage(error));
+    if (!data.session || !data.user) {
+      return "Demande enregistrée. Confirmez votre adresse e-mail, puis connectez-vous pour finaliser votre demande auprès de l’administrateur.";
+    }
+    const { error: reqError } = await supabaseClient.rpc("register_responsable_request", {
+      p_nom: values.nom.trim(),
+      p_prenom: values.prenom.trim(),
+      p_phone: values.phone.trim(),
+      p_parish_id: values.parishId,
+      p_ceb_id: values.cebId,
+      p_motif: values.motif.trim(),
+      p_ceb_name: values.cebName?.trim() || null,
+    });
+    if (reqError) throw reqError;
+    const { error: signOutError } = await supabaseClient.auth.signOut();
+    if (signOutError) throw signOutError;
+    setUser(null);
+    return "Compte créé avec le statut « En attente de validation ». L’administrateur vérifiera votre demande et vous transmettra une clé d’accès unique.";
+  }, []);
+
   const updateMyProfile = useCallback(async (values: {
     prenom: string;
     nom: string;
@@ -568,20 +782,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }) => {
     if (!supabaseClient || !user) throw new Error("Connectez-vous pour modifier votre profil.");
     const displayName = `${values.prenom.trim()} ${values.nom.trim()}`.trim();
-    const { data, error } = await supabaseClient
-      .from("staff_profiles")
-      .update({
-        display_name: displayName,
-        prenom: values.prenom.trim(),
-        nom: values.nom.trim(),
-        phone: values.phone.trim(),
-        updated_at: new Date().toISOString(),
-      })
-      .eq("user_id", user.id)
-      .select("user_id")
-      .maybeSingle();
+    const { error } = await supabaseClient.rpc("update_my_profile", {
+      p_prenom: values.prenom.trim(),
+      p_nom: values.nom.trim(),
+      p_phone: values.phone.trim(),
+    });
     if (error) throw error;
-    if (!data) throw new Error("Aucun profil modifiable n’a été trouvé pour ce compte.");
     setUser({
       ...user,
       nom: displayName,
@@ -612,7 +818,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!supabaseClient || user?.role !== "admin") {
       throw new Error("Seul un administrateur général peut modifier les profils.");
     }
-    if (!userId || !["admin", "paroisse", "pelerin"].includes(role) ||
+    if (!userId || !["admin", "paroisse", "responsable_ceb", "pelerin"].includes(role) ||
       !["active", "pending", "disabled"].includes(status)) {
       throw new Error("Les informations du profil sont invalides.");
     }
@@ -621,6 +827,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
     if (userId === user.id && (role !== "admin" || status !== "active")) {
       throw new Error("Vous ne pouvez pas retirer votre propre accès administrateur.");
+    }
+    const { data: existingProfile, error: profileError } = await supabaseClient
+      .from("staff_profiles")
+      .select("role")
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (profileError) throw profileError;
+    if (role === "responsable_ceb" && existingProfile?.role !== "responsable_ceb") {
+      throw new Error("Le rôle responsable CEB ne peut être attribué que par une invitation.");
     }
     const { data, error } = await supabaseClient
       .from("staff_profiles")
@@ -727,10 +942,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [setMeta]);
 
+  const reloadCampaigns = useCallback(async () => {
+    if (!supabaseClient) return;
+    try {
+      const { data, error } = await supabaseClient
+        .from("pilgrimage_campaigns")
+        .select("*")
+        .order("edition_year", { ascending: false })
+        .order("created_at", { ascending: false });
+      if (error) return;
+      setCampaigns((data || []) as PilgrimageCampaign[]);
+    } catch {
+      // Table may not be migrated yet in legacy mode.
+    }
+  }, []);
+
   useEffect(() => {
     applySharedConfig();
     void reloadPublicConfig();
-  }, [applySharedConfig, reloadPublicConfig]);
+    void reloadCampaigns();
+  }, [applySharedConfig, reloadPublicConfig, reloadCampaigns]);
 
   const syncMyRecords = useCallback(async () => {
     if (!supabaseClient || !user) throw new Error("Connectez-vous pour charger vos inscriptions.");
@@ -912,16 +1143,42 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return { added, updated, payments: changedPayments };
   }, [meta, records, setMeta, setRecords, user]);
 
+  const enableDemoMode = useCallback(() => {
+    setDemoMode(true);
+    writeDemoMode(true);
+    setRecordsState((current) => current.length ? current : DEMO_RECORDS);
+    setRecords((current) => current.length ? current : DEMO_RECORDS);
+  }, [setRecords]);
+  const disableDemoMode = useCallback(() => {
+    setDemoMode(false);
+    writeDemoMode(false);
+  }, []);
+
+  const activeCampaign = useMemo(() => {
+    const now = Date.now();
+    return campaigns.find((c) => {
+      if (c.status !== "ouvert") return false;
+      if (c.registration_start && new Date(c.registration_start).getTime() > now) return false;
+      if (c.registration_end && new Date(c.registration_end).getTime() < now) return false;
+      return true;
+    }) || null;
+  }, [campaigns]);
+
+  const effectiveRecords = demoMode && records.length === 0 ? DEMO_RECORDS : records;
   const value = useMemo<AppContextValue>(() => ({
     client: supabaseClient,
     user,
     publishedEdition,
+    campaigns,
+    activeCampaign,
+    reloadCampaigns,
     authLoading,
     authMessage,
     passwordRecoveryMode,
     publicConfigMessage,
-    records,
+    records: effectiveRecords,
     meta,
+    demoMode,
     setRecords,
     setMeta,
     setAuthMessage,
@@ -931,6 +1188,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     updatePassword,
     startGoogle,
     signUpPilgrim,
+    signUpAdmin,
+    signUpResponsable,
+    refreshSessionProfile,
     updateMyProfile,
     listStaffProfiles,
     updateStaffProfile,
@@ -938,12 +1198,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     syncMyRecords,
     syncFromSupabase,
     syncToSupabase,
+    enableDemoMode,
+    disableDemoMode,
   }), [
-    authLoading, authMessage, passwordRecoveryMode, publicConfigMessage, meta, records, publishedEdition, setMeta, setRecords, signIn, signOut,
-    signUpPilgrim, startGoogle, syncFromSupabase, syncMyRecords, syncToSupabase, updateMyProfile, listStaffProfiles,
-    updateStaffProfile, user,
+    authLoading, authMessage, passwordRecoveryMode, publicConfigMessage, meta, effectiveRecords, demoMode, publishedEdition, campaigns, activeCampaign, reloadCampaigns, setMeta, setRecords, signIn, signOut,
+    signUpPilgrim, signUpAdmin, signUpResponsable, startGoogle, syncFromSupabase, syncMyRecords, syncToSupabase, updateMyProfile, listStaffProfiles,
+    updateStaffProfile, refreshSessionProfile, user,
     requestPasswordReset, updatePassword,
-    reloadPublicConfig,
+    reloadPublicConfig, enableDemoMode, disableDemoMode,
   ]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

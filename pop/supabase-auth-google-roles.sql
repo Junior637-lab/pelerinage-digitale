@@ -1,10 +1,8 @@
 -- Authentication Google + rôles « pèlerin » / « administrateur ».
 -- À exécuter dans l'éditeur SQL Supabase APRÈS supabase.sql et supabase-security.sql.
 --
--- ⚠️ RÉGLAGE CHOISI : allow_self_admin = true.
--- Toute personne qui s'inscrit en choisissant « Administrateur » obtient donc
--- immédiatement les droits complets. Pour désactiver ce comportement plus tard :
---   update public.auth_settings set allow_self_admin = false, updated_at = now() where id = 1;
+-- L'auto-attribution du rôle administrateur est désactivée. Exécuter ensuite
+-- supabase-auth-secure-roles.sql pour l'amorçage serveur autorisé.
 
 begin;
 
@@ -15,12 +13,12 @@ grant usage on schema private to authenticated;
 -- 1. Réglage global (lu uniquement par une fonction security definer).
 create table if not exists public.auth_settings (
   id integer primary key check (id = 1),
-  allow_self_admin boolean not null default true,
+  allow_self_admin boolean not null default false,
   updated_at timestamptz not null default now()
 );
 insert into public.auth_settings (id, allow_self_admin)
-values (1, true)
-on conflict (id) do nothing;
+values (1, false)
+on conflict (id) do update set allow_self_admin = false, updated_at = now();
 alter table public.auth_settings enable row level security;
 
 -- 2. Le profil peut maintenant être « pelerin », « admin » ou « paroisse ».

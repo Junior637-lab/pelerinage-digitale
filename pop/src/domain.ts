@@ -50,8 +50,59 @@ export const PILGRIMAGES = {
 } as const;
 
 export type PilgrimageKey = keyof typeof PILGRIMAGES;
-export type UserRole = "admin" | "paroisse" | "pelerin";
-export type RegistrationStatus = "en_attente" | "validee" | "annulee";
+export type UserRole = "admin" | "paroisse" | "responsable_ceb" | "pelerin";
+export type RegistrationStatus =
+  | "brouillon"
+  | "soumis"
+  | "a_corriger"
+  | "verifie_ceb"
+  | "valide"
+  | "refuse"
+  | "annule"
+  | "en_attente"
+  | "validee"
+  | "annulee";
+
+export type CampaignStatus = "brouillon" | "ouvert" | "ferme" | "termine";
+
+export interface PilgrimageCampaign {
+  id: number;
+  pel: PilgrimageKey;
+  edition_year: number;
+  title: string;
+  description: string;
+  important_dates: string;
+  pilgrimage_start: string | null;
+  pilgrimage_end: string | null;
+  registration_start: string | null;
+  registration_end: string | null;
+  tar_badge: number;
+  tar_transport: number;
+  tar_hebergement: number;
+  tar_repas: number;
+  status: CampaignStatus;
+  created_at?: string;
+}
+
+export interface ResponsableRequest {
+  id: number;
+  user_id: string;
+  parish_id: number | null;
+  requested_ceb_id: number | null;
+  motif: string;
+  status: "pending" | "approved" | "rejected";
+  rejection_reason: string;
+  reviewed_by?: string | null;
+  reviewed_at?: string | null;
+  created_at: string;
+}
+
+export interface CebRecord {
+  id: number;
+  parish_id: number;
+  nom: string;
+  is_active: boolean;
+}
 
 export interface Parish {
   id: number;
@@ -84,7 +135,7 @@ export interface PaymentDeclaration {
   numberId: number;
   number: string;
   date: string;
-  status: "pend" | "ok" | "rej" | "auto";
+  status: "pend" | "verifie_ceb" | "ok" | "rej" | "auto";
   reason?: string;
 }
 
@@ -92,11 +143,13 @@ export interface PilgrimRecord {
   code: string;
   pel: PilgrimageKey;
   ed: number;
+  campaignId?: number;
   nom: string;
   prenom: string;
   dob: string;
   tel: string;
   par: number;
+  cebId?: number;
   ceb?: string;
   sexe?: "M" | "F" | "";
   statut: RegistrationStatus;
@@ -161,11 +214,22 @@ export interface AccountProfile {
   id: string;
   nom: string;
   role: UserRole;
+  status?: "active" | "pending" | "disabled";
   par?: number | null;
+  cebIds?: number[];
+  cebNames?: string[];
   email?: string;
   phone?: string;
   prenom?: string;
   nomFamille?: string;
+}
+
+export interface PaymentSwitchLog {
+  d: string;
+  op: "orange_money" | "wave";
+  from: number | null;
+  to: number | null;
+  why: string;
 }
 
 export interface LocalMeta {
@@ -177,6 +241,8 @@ export interface LocalMeta {
   pay: PaymentRecord[];
   seq: number;
   pn: PaymentNumber[];
+  pnlog: PaymentSwitchLog[];
+  pnlast: Partial<Record<"orange_money" | "wave", number>>;
   dn?: number;
   pub?: { pel?: string; ed?: number };
   win?: Record<string, { on?: boolean; start?: string; end?: string }>;
@@ -189,7 +255,7 @@ export interface LocalMeta {
 }
 
 export const DEFAULT_META: LocalMeta = {
-  open: true,
+  open: false,
   tar: { badge: 0, transport: 0, hebergement: 0, repas: 0 },
   tarP: {},
   acc: [],
@@ -202,6 +268,8 @@ export const DEFAULT_META: LocalMeta = {
     { id: 3, slot: 1, op: "wave", num: "", label: "", cap: 0, manual: false },
     { id: 4, slot: 2, op: "wave", num: "", label: "", cap: 0, manual: false },
   ],
+  pnlog: [],
+  pnlast: {},
 };
 
 export function normalizePhone(value: string): string {

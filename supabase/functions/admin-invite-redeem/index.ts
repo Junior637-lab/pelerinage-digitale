@@ -13,6 +13,10 @@ function json(body: unknown, status = 200) {
   });
 }
 
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
@@ -34,22 +38,29 @@ Deno.serve(async (req) => {
   if (userError || !userData?.user) return json({ error: "Connexion requise." }, 401);
   const user = userData.user;
 
-  let payload: any = {};
-  try { payload = await req.json(); } catch (_) {}
-  if (payload.bootstrap_google !== true) {
+  let payload: unknown;
+  try {
+    payload = await req.json();
+  } catch {
+    return json({ error: "Corps JSON invalide." }, 400);
+  }
+  if (!isObject(payload) || payload.bootstrap_google !== true) {
     return json({ error: "Cette fonction accepte uniquement la création initiale par Google." }, 400);
   }
 
-  const nom = String(payload.nom || "").trim();
-  const prenom = String(payload.prenom || "").trim();
-  const phone = String(payload.phone || "").trim();
-  const displayName = String(payload.display_name || `${prenom} ${nom}`.trim() || user.email || "Administrateur").trim();
+  const nom = typeof payload.nom === "string" ? payload.nom.trim() : "";
+  const prenom = typeof payload.prenom === "string" ? payload.prenom.trim() : "";
+  const phone = typeof payload.phone === "string" ? payload.phone.trim() : "";
+  const displayName = typeof payload.display_name === "string" && payload.display_name.trim()
+    ? payload.display_name.trim()
+    : `${prenom} ${nom}`.trim() || user.email || "Administrateur";
 
-  const { data: profile } = await adminClient
+  const { data: profile, error: profileError } = await adminClient
     .from("staff_profiles")
     .select("user_id, role, status")
     .eq("user_id", user.id)
     .maybeSingle();
+  if (profileError) return json({ error: "Vérification du profil impossible." }, 500);
   if (profile?.role === "admin" && profile?.status === "active") {
     return json({ ok: true, role: "admin", message: "Compte déjà administrateur." });
   }
