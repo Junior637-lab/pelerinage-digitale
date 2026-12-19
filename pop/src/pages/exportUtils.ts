@@ -1,5 +1,49 @@
 import { PARISHES, PILGRIMAGES, formatPhone, type PilgrimRecord } from "../domain";
 
+const AUDIT_ACTION_LABELS: Record<string, string> = {
+  admin_created: "Création d’un compte administrateur",
+  access_changed: "Modification des droits d’accès",
+  request_submitted: "Nouvelle demande de compte Responsable de CEB",
+  request_approved: "Compte Responsable de CEB approuvé",
+  request_rejected: "Demande de Responsable de CEB refusée",
+  campaign_created: "Création d’une campagne de pèlerinage",
+  campaign_updated: "Mise à jour d’une campagne",
+  campaign_status_ouvert: "Ouverture des inscriptions",
+  campaign_status_ferme: "Fermeture des inscriptions",
+  campaign_status_termine: "Clôture de la campagne",
+  ceb_created: "Ajout d’une CEB",
+  ceb_updated: "Modification d’une CEB",
+  ceb_updated_fields: "Mise à jour d’un dossier pèlerin par la CEB",
+  status_changed: "Changement de statut d’inscription",
+  payment_created: "Enregistrement d’un paiement",
+  payment_updated: "Mise à jour d’un paiement",
+  payment_declaration_changed: "Déclaration de paiement mise à jour",
+  assignment_revoked: "Retrait d’un responsable de CEB",
+  sms_sent: "SMS de confirmation envoyé",
+  sms_skipped: "SMS non envoyé (configuration requise)",
+  email_sent: "E-mail de confirmation envoyé",
+  email_skipped: "E-mail non envoyé (configuration requise)",
+};
+
+const AUDIT_ENTITY_LABELS: Record<string, string> = {
+  staff_profile: "Compte utilisateur",
+  responsable_request: "Demande responsable",
+  campaign: "Campagne",
+  pilgrim: "Dossier pèlerin",
+  payment: "Paiement",
+  ceb: "CEB",
+  ceb_assignment: "Affectation CEB",
+  sms_notification: "Notification SMS",
+  email_notification: "Notification par e-mail",
+};
+
+export function formatAuditTitle(action: string, entityType: string, entityId: string): string {
+  const actionLabel = AUDIT_ACTION_LABELS[action] || action.replace(/_/g, " ");
+  const entityLabel = AUDIT_ENTITY_LABELS[entityType] || entityType;
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(entityId);
+  return isUuid ? `${actionLabel} (${entityLabel})` : `${actionLabel} · ${entityLabel} #${entityId}`;
+}
+
 export function canonicalPilgrimStatus(status: string): string {
   if (status === "validee" || status === "valide") return "Validée";
   if (status === "verifie_ceb") return "Vérifiée CEB";

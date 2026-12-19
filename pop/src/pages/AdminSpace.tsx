@@ -19,6 +19,7 @@ import {
   exportPilgrimsCsv,
   exportPilgrimsExcel,
   exportPilgrimsPdf,
+  formatAuditTitle,
 } from "./exportUtils";
 
 export function AdminDashboardPage() {
@@ -136,7 +137,7 @@ export function AdminDashboardPage() {
           <h2>Actions d’administration</h2>
           <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap" }}>
             <Link className="btn" to="/admin/campagnes">Gérer les campagnes</Link>
-            <Link className="btn sec" to="/admin/responsables">Demandes & clés responsables</Link>
+            <Link className="btn sec" to="/admin/responsables">Demandes responsables de CEB</Link>
             <Link className="btn sec" to="/admin/cebs">Gérer les CEB</Link>
             <Link className="btn sec" to="/admin/pelerins">Tous les pèlerins & exports</Link>
           </div>
@@ -148,7 +149,7 @@ export function AdminDashboardPage() {
             <div className="react-list">
               {recentEvents.map((ev) => (
                 <div className="react-admin-row" key={ev.id}>
-                  <div><b>{ev.action}</b> <span className="mu">({ev.entity_type} #{ev.entity_id})</span></div>
+                  <div><b>{formatAuditTitle(ev.action, ev.entity_type, ev.entity_id)}</b></div>
                   <span className="mu">{new Date(ev.created_at).toLocaleString("fr-FR")}</span>
                 </div>
               ))}
@@ -327,35 +328,23 @@ export function AdminResponsablesPage() {
   const [profiles, setProfiles] = useState<Awaited<ReturnType<typeof listStaffProfiles>>>([]);
   const [requests, setRequests] = useState<ResponsableRequest[]>([]);
   const [cebs, setCebs] = useState<CebRecord[]>([]);
-  const [invitations, setInvitations] = useState<Array<{
-    id: string;
-    ceb_id: number;
-    target_email: string | null;
-    target_user_id: string | null;
-    assignment_role: string;
-    max_uses: number;
-    use_count: number;
-    expires_at: string;
-    revoked_at: string | null;
-    created_at: string;
-  }>>([]);
+  const [assignments, setAssignments] = useState<Array<{ id: number; user_id: string; ceb_id: number; status: string }>>([]);
   const [cebChoiceByReq, setCebChoiceByReq] = useState<Record<number, string>>({});
-  const [generatedKey, setGeneratedKey] = useState<{ code: string; email: string; expiresAt: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
   async function loadAll() {
     if (!supabaseClient) return;
-    const [profList, reqRes, cebRes, invRes] = await Promise.all([
+    const [profList, reqRes, cebRes, assignRes] = await Promise.all([
       listStaffProfiles(),
       supabaseClient.from("ceb_responsable_requests").select("*").order("created_at", { ascending: false }),
       supabaseClient.from("ceb").select("id,parish_id,nom,is_active").order("nom"),
-      supabaseClient.from("ceb_invitations").select("*").order("created_at", { ascending: false }),
+      supabaseClient.from("ceb_responsables").select("id,user_id,ceb_id,status").eq("status", "active"),
     ]);
     setProfiles(profList);
     setRequests((reqRes.data || []) as ResponsableRequest[]);
     setCebs((cebRes.data || []) as CebRecord[]);
-    setInvitations((invRes.data || []) as typeof invitations);
+    setAssignments((assignRes.data || []) as typeof assignments);
   }
 
   useEffect(() => {
@@ -380,7 +369,7 @@ export function AdminResponsablesPage() {
       });
       if (revError) throw revError;
       await loadAll();
-      setNotice({ kind: "ok", text: "Compte Responsable de CEB approuvé et activé directement !" });
+      setNotice({ kind: "ok", text: "Demande approuvée : le compte Responsable de CEB est maintenant actif. Il verra la confirmation dès sa connexion." });
     } catch (err) {
       setNotice({ kind: "error", text: err && typeof err === "object" && "message" in err ? String((err as { message: unknown }).message) : "Approbation impossible." });
     } finally {
@@ -401,87 +390,11 @@ export function AdminResponsablesPage() {
         p_ceb_id: null,
         p_reason: reason.trim(),
       });
-      if (error) {
-        let serverMsg = "";
-        try {
-          if (typeof error === "object" && error !== null && "context" in error && error.context instanceof Response) {
-            const body = await error.context.clone().json();
-            if (body && typeof body.error === "string") serverMsg = body.error;
-          }
-        } catch { /* ignore */ }
-        throw new Error(serverMsg || (error && typeof error === "object" && "message" in error ? String((error as { message: unknown }).message) : "Opération impossible."));
-      }
+      if (error) throw error;
       await loadAll();
       setNotice({ kind: "ok", text: "Demande rejetée." });
     } catch (err) {
       setNotice({ kind: "error", text: err instanceof Error ? err.message : "Rejet impossible." });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function renewKey(inv: typeof invitations[number]) {
-    if (!supabaseClient) return;
-    setBusy(true);
-    setNotice(null);
-    setGeneratedKey(null);
-    try {
-      const { data, error } = await supabaseClient.functions.invoke("ceb-invitation", {
-        body: {
-          action: "renew",
-          invitation_id: inv.id,
-          ceb_id: inv.ceb_id,
-          assignment_role: inv.assignment_role,
-          max_uses: 1,
-          expires_in_days: 7,
-          target_email: inv.target_email,
-          target_user_id: inv.target_user_id,
-        },
-      });
-      if (error) {
-        let serverMsg = "";
-        try {
-          if (typeof error === "object" && error !== null && "context" in error && error.context instanceof Response) {
-            const body = await error.context.clone().json();
-            if (body && typeof body.error === "string") serverMsg = body.error;
-          }
-        } catch { /* ignore */ }
-        throw new Error(serverMsg || (error && typeof error === "object" && "message" in error ? String((error as { message: unknown }).message) : "Opération impossible."));
-      }
-      if (!data?.code) throw new Error("Nouvelle clé non retournée.");
-      setGeneratedKey({
-        code: data.code,
-        email: inv.target_email || "Responsable",
-        expiresAt: data.expires_at,
-      });
-      await loadAll();
-      setNotice({ kind: "ok", text: "Ancienne clé révoquée et nouvelle clé générée." });
-    } catch (err) {
-      setNotice({ kind: "error", text: err instanceof Error ? err.message : "Renouvellement impossible." });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function revokeKey(id: string) {
-    if (!supabaseClient || !window.confirm("Révoquer cette clé d’accès ?")) return;
-    setBusy(true);
-    try {
-      const { error } = await supabaseClient.rpc("revoke_ceb_invitation", { p_invitation_id: id });
-      if (error) {
-        let serverMsg = "";
-        try {
-          if (typeof error === "object" && error !== null && "context" in error && error.context instanceof Response) {
-            const body = await error.context.clone().json();
-            if (body && typeof body.error === "string") serverMsg = body.error;
-          }
-        } catch { /* ignore */ }
-        throw new Error(serverMsg || (error && typeof error === "object" && "message" in error ? String((error as { message: unknown }).message) : "Opération impossible."));
-      }
-      await loadAll();
-      setNotice({ kind: "ok", text: "Clé d’accès révoquée." });
-    } catch (err) {
-      setNotice({ kind: "error", text: err instanceof Error ? err.message : "Révocation impossible." });
     } finally {
       setBusy(false);
     }
@@ -507,36 +420,35 @@ export function AdminResponsablesPage() {
     <div className="react-page react-content">
       <div className="react-page-title">
         <span className="react-eyebrow">RESPONSABLES DE CEB</span>
-        <h1>Demandes, clés d’accès et comptes responsables</h1>
-        <p className="mu">Validez les demandes, générez des clés uniques hachées (usage unique, expiration, révocation et renouvellement).</p>
+        <h1>Validation et comptes responsables de CEB</h1>
+        <p className="mu">Consultez les informations de chaque demandeur pour vérifier qu’il s’agit bien d’un responsable de CEB avant d’approuver son compte.</p>
       </div>
 
       {notice && <div className={`react-notice ${notice.kind}`}>{notice.text}</div>}
 
-      {generatedKey && (
-        <section className="react-card">
-          <h2>Clé d’accès générée (affichage unique)</h2>
-          <p>Destinataire : <b>{generatedKey.email}</b> · Expire le {new Date(generatedKey.expiresAt).toLocaleString("fr-FR")}</p>
-          <p className="react-code">{generatedKey.code}</p>
-          <button className="btn sec sm" type="button" onClick={() => void navigator.clipboard.writeText(generatedKey.code)}>
-            Copier la clé
-          </button>
-        </section>
-      )}
-
       <section className="react-card">
-        <h2>Demandes de création de compte responsable ({requests.length})</h2>
+        <h2>Demandes de compte Responsable de CEB ({requests.length})</h2>
         <div className="react-list">
           {requests.map((req) => {
             const prof = profiles.find((p) => p.user_id === req.user_id);
+            const parishName = PARISHES.find((p) => p.id === req.parish_id)?.name || (req.parish_id ? `Paroisse #${req.parish_id}` : "Non précisée");
+            const cebName = cebs.find((c) => c.id === req.requested_ceb_id)?.nom || "Non précisée";
+            const statusLabel = req.status === "pending" ? "En attente de vérification" : req.status === "approved" ? "Approuvée" : "Rejetée";
             return (
-              <div className="react-admin-row" key={req.id} style={{ flexWrap: "wrap", gap: "0.75rem" }}>
-                <div>
-                  <b>{prof?.display_name || prof?.email || req.user_id}</b>
-                  <p className="mu">{prof?.email} · Tél : {prof?.phone ? formatPhone(prof.phone) : "—"} · Motif : {req.motif || "—"}</p>
-                  <p className="mu">Statut : <b>{req.status}</b></p>
+              <div className="react-admin-row" key={req.id} style={{ flexWrap: "wrap", gap: "1rem", alignItems: "flex-start" }}>
+                <div style={{ flex: "1 1 320px" }}>
+                  <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap", marginBottom: "0.35rem" }}>
+                    <b>{prof?.display_name || [prof?.prenom, prof?.nom].filter(Boolean).join(" ") || prof?.email || req.user_id}</b>
+                    <span className="react-badge">{statusLabel}</span>
+                  </div>
+                  <p className="mu"><b>E-mail :</b> {prof?.email || "—"} · <b>Téléphone :</b> {prof?.phone ? formatPhone(prof.phone) : "—"}</p>
+                  <p className="mu"><b>Paroisse :</b> {parishName} · <b>CEB demandée :</b> {cebName}</p>
+                  <p className="mu"><b>Fonction / Motif :</b> {req.motif || "—"} · <b>Demande du :</b> {new Date(req.created_at).toLocaleDateString("fr-FR")}</p>
+                  {req.status === "rejected" && req.rejection_reason && (
+                    <p className="mu" style={{ color: "var(--ko)" }}><b>Motif du rejet :</b> {req.rejection_reason}</p>
+                  )}
                 </div>
-                {req.status !== "rejected" && (
+                {req.status === "pending" && (
                   <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
                     <select
                       value={cebChoiceByReq[req.id] ?? String(req.requested_ceb_id || "")}
@@ -550,11 +462,9 @@ export function AdminResponsablesPage() {
                     <button className="btn sm" disabled={busy} onClick={() => void approveResponsable(req)}>
                       Approuver le compte
                     </button>
-                    {req.status === "pending" && (
-                      <button className="btn sm sec" disabled={busy} onClick={() => void rejectRequest(req)}>
-                        Rejeter
-                      </button>
-                    )}
+                    <button className="btn sm sec" disabled={busy} onClick={() => void rejectRequest(req)}>
+                      Rejeter
+                    </button>
                   </div>
                 )}
               </div>
@@ -565,45 +475,25 @@ export function AdminResponsablesPage() {
       </section>
 
       <section className="react-card">
-        <h2>Clés d’accès générées ({invitations.length})</h2>
+        <h2>Comptes responsables de CEB ({responsables.length})</h2>
         <div className="react-list">
-          {invitations.map((inv) => {
-            const cebName = cebs.find((c) => c.id === inv.ceb_id)?.nom || `CEB #${inv.ceb_id}`;
-            const isValid = !inv.revoked_at && inv.use_count < inv.max_uses && new Date(inv.expires_at) > new Date();
+          {responsables.map((p) => {
+            const cebList = assignments
+              .filter((a) => a.user_id === p.user_id)
+              .map((a) => cebs.find((c) => c.id === a.ceb_id)?.nom || `CEB #${a.ceb_id}`)
+              .join(", ");
             return (
-              <div className="react-admin-row" key={inv.id} style={{ flexWrap: "wrap", gap: "0.5rem" }}>
+              <div className="react-admin-row" key={p.user_id}>
                 <div>
-                  <b>{cebName}</b> · <span className="mu">{inv.target_email || "Compte ciblé"}</span>
-                  <p className="mu">{inv.use_count}/{inv.max_uses} utilisation · Expire le {new Date(inv.expires_at).toLocaleString("fr-FR")}</p>
+                  <b>{p.display_name || p.email}</b>
+                  <p className="mu">{p.email} · {p.phone ? formatPhone(p.phone) : "—"} · CEB : {cebList || "Aucune"} · Statut : <b>{p.status}</b></p>
                 </div>
-                <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
-                  <span className="react-badge">{isValid ? "Active" : inv.revoked_at ? "Révoquée" : inv.use_count >= inv.max_uses ? "Utilisée" : "Expirée"}</span>
-                  {isValid && <button className="btn sm sec" disabled={busy} onClick={() => void revokeKey(inv.id)}>Révoquer</button>}
-                  {inv.use_count < inv.max_uses && (
-                    <button className="btn sm sec" disabled={busy} onClick={() => void renewKey(inv)}>Renouveler</button>
-                  )}
-                </div>
+                <button className="btn sm sec" disabled={busy} onClick={() => void toggleResponsableStatus(p)}>
+                  {p.status === "active" ? "Désactiver" : "Réactiver"}
+                </button>
               </div>
             );
           })}
-          {!invitations.length && <p className="mu">Aucune clé générée.</p>}
-        </div>
-      </section>
-
-      <section className="react-card">
-        <h2>Comptes responsables ({responsables.length})</h2>
-        <div className="react-list">
-          {responsables.map((p) => (
-            <div className="react-admin-row" key={p.user_id}>
-              <div>
-                <b>{p.display_name || p.email}</b>
-                <p className="mu">{p.email} · Statut : <b>{p.status}</b></p>
-              </div>
-              <button className="btn sm sec" disabled={busy} onClick={() => void toggleResponsableStatus(p)}>
-                {p.status === "active" ? "Désactiver" : "Réactiver"}
-              </button>
-            </div>
-          ))}
           {!responsables.length && <p className="mu">Aucun responsable enregistré.</p>}
         </div>
       </section>

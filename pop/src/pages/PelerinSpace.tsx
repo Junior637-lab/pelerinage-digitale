@@ -14,6 +14,38 @@ import {
 import { supabaseClient } from "../supabaseClient";
 import { canonicalPilgrimStatus } from "./exportUtils";
 
+function compressBadgePhoto(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (!file.type.startsWith("image/")) {
+      reject(new Error("Choisissez un fichier image valide (JPG, PNG, WEBP)."));
+      return;
+    }
+    const image = new Image();
+    const source = URL.createObjectURL(file);
+    image.onload = () => {
+      const scale = Math.min(1, 600 / Math.max(image.width, image.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(image.width * scale);
+      canvas.height = Math.round(image.height * scale);
+      const context = canvas.getContext("2d");
+      if (!context) {
+        URL.revokeObjectURL(source);
+        reject(new Error("Impossible de traiter cette photo."));
+        return;
+      }
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
+      URL.revokeObjectURL(source);
+      resolve(dataUrl);
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(source);
+      reject(new Error("Impossible de lire cette image."));
+    };
+    image.src = source;
+  });
+}
+
 export function PelerinDashboardPage() {
   const { user, records, activeCampaign, meta, syncMyRecords, reloadCampaigns } = useApp();
   const [busy, setBusy] = useState(false);
@@ -75,12 +107,32 @@ export function PelerinDashboardPage() {
     }
   }
 
+  async function handleUpdateBadgePhoto(code: string, file: File | undefined) {
+    if (!file || !supabaseClient) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const dataUrl = await compressBadgePhoto(file);
+      const { error } = await supabaseClient.rpc("update_my_pilgrim_photo", {
+        p_code: code,
+        p_photo: dataUrl,
+      });
+      if (error) throw error;
+      await syncMyRecords();
+      setNotice({ kind: "ok", text: "Votre photo de badge a été enregistrée avec succès." });
+    } catch (err) {
+      setNotice({ kind: "error", text: err instanceof Error ? err.message : "Impossible d’enregistrer la photo." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="react-page react-content">
       <div className="react-page-title">
         <span className="react-eyebrow">ESPACE PÈLERIN</span>
         <h1>Bienvenue, {user?.prenom || user?.nom}</h1>
-        <p className="mu">Consultez l’état de votre inscription au pèlerinage de Popenguine, vos paiements Wave / Orange Money et vos informations personnelles.</p>
+        <p className="mu">Consultez l’état de votre inscription au pèlerinage de Popenguine, gérez votre photo de badge et suivez vos paiements Wave / Orange Money.</p>
       </div>
 
       {notice && <div className={`react-notice ${notice.kind}`} role="status">{notice.text}</div>}
@@ -119,7 +171,7 @@ export function PelerinDashboardPage() {
       </div>
 
       <section className="react-card">
-        <h2>Mes inscriptions ({myRecords.length})</h2>
+        <h2>Mes inscriptions &amp; badges ({myRecords.length})</h2>
         {!myRecords.length ? (
           <p className="mu">Vous n’avez encore effectué aucune inscription.</p>
         ) : (
@@ -128,45 +180,72 @@ export function PelerinDashboardPage() {
               const parishName = PARISHES.find((p) => p.id === r.par)?.name || `Paroisse #${r.par}`;
               const needsPayment = !r.dpay || r.dpay.status === "rej";
               return (
-                <div className="react-admin-row" key={r.code} style={{ alignItems: "flex-start", flexDirection: "column", gap: "0.75rem" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", width: "100%", flexWrap: "wrap", gap: "0.5rem" }}>
-                    <div>
-                      <b>{r.code} · {PILGRIMAGES[r.pel]?.shortName} {r.ed}</b>
-                      <p className="mu">CEB : {r.ceb || "—"} ({parishName}) · Transport : {r.transport}</p>
-                      {r.motif && <p className="mu" style={{ color: "#b91c1c" }}>Message CEB : {r.motif}</p>}
+                <div className="react-admin-row" key={r.code} style={{ alignItems: "flex-start", flexDirection: "column", gap: "0.9rem" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", width: "100%", flexWrap: "wrap", gap: "1rem", alignItems: "center" }}>
+                    <div style={{ display: "flex", gap: "1rem", alignItems: "center" }}>
+                      {r.photo ? (
+                        <img
+                          src={r.photo}
+                          alt={`Badge ${r.prenom} ${r.nom}`}
+                          style={{ width: 64, height: 64, borderRadius: 12, objectFit: "cover", border: "2px solid var(--bd)", flexShrink: 0 }}
+                        />
+                      ) : (
+                        <div style={{ width: 64, height: 64, borderRadius: 12, border: "1px dashed var(--bd)", display: "grid", placeItems: "center", fontSize: 11, color: "var(--mu)", textAlign: "center", padding: 4, flexShrink: 0 }}>
+                          Pas de photo
+                        </div>
+                      )}
+                      <div>
+                        <b>{r.code} · {PILGRIMAGES[r.pel]?.shortName} {r.ed}</b>
+                        <p className="mu">CEB : {r.ceb || "—"} ({parishName}) · Transport : {r.transport}</p>
+                        {r.motif && <p className="mu" style={{ color: "var(--ko)" }}>Message CEB : {r.motif}</p>}
+                      </div>
                     </div>
                     <div style={{ textAlign: "right" }}>
                       <span className="react-badge">{canonicalPilgrimStatus(r.statut)}</span>
-                      <p className="mu" style={{ marginTop: "0.25rem" }}>
+                      <p className="mu" style={{ marginTop: "0.35rem" }}>
                         Paiement : {r.dpay ? `${r.dpay.mode === "wave" ? "Wave" : "Orange Money"} (${r.dpay.status === "ok" ? "Confirmé" : r.dpay.status === "rej" ? "Rejeté" : "En attente de vérification"})` : "Non déclaré"}
                       </p>
                     </div>
                   </div>
-                  {needsPayment && r.statut !== "annule" && r.statut !== "refuse" && (
-                    <div>
+                  <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap", alignItems: "center" }}>
+                    {r.statut !== "annule" && r.statut !== "annulee" && r.statut !== "refuse" && (
+                      <label className="btn sm sec react-file-button" style={{ margin: 0 }}>
+                        {r.photo ? "Changer ma photo de badge" : "Ajouter ma photo de badge"}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          disabled={busy}
+                          onChange={(e) => {
+                            void handleUpdateBadgePhoto(r.code, e.target.files?.[0]);
+                            e.target.value = "";
+                          }}
+                        />
+                      </label>
+                    )}
+                    {needsPayment && r.statut !== "annule" && r.statut !== "refuse" && (
                       <button className="btn sm" type="button" onClick={() => setPayOpenCode(payOpenCode === r.code ? null : r.code)}>
                         {payOpenCode === r.code ? "Fermer" : "Déclarer un paiement Wave / Orange Money"}
                       </button>
-                      {payOpenCode === r.code && (
-                        <form className="react-form" style={{ marginTop: "0.75rem" }} onSubmit={(e) => void submitPaymentDeclaration(e, r)}>
-                          <div className="react-form-row">
-                            <label>Opérateur *
-                              <select value={payMode} onChange={(e) => setPayMode(e.target.value as "wave" | "orange_money")}>
-                                <option value="wave">Wave</option>
-                                <option value="orange_money">Orange Money</option>
-                              </select>
-                            </label>
-                            <label>Référence de transaction *
-                              <input required minLength={6} maxLength={40} value={payRef} onChange={(e) => setPayRef(e.target.value)} placeholder="Ex : TXN-123456" />
-                            </label>
-                          </div>
-                          <label>Numéro du payeur
-                            <input value={payPayer} onChange={(e) => setPayPayer(e.target.value)} placeholder="77 000 00 00" />
-                          </label>
-                          <button className="btn sm" disabled={busy}>{busy ? "Envoi…" : "Envoyer la déclaration"}</button>
-                        </form>
-                      )}
-                    </div>
+                    )}
+                  </div>
+                  {needsPayment && payOpenCode === r.code && r.statut !== "annule" && r.statut !== "refuse" && (
+                    <form className="react-form" style={{ width: "100%", marginTop: "0.25rem" }} onSubmit={(e) => void submitPaymentDeclaration(e, r)}>
+                      <div className="react-form-row">
+                        <label>Opérateur *
+                          <select value={payMode} onChange={(e) => setPayMode(e.target.value as "wave" | "orange_money")}>
+                            <option value="wave">Wave</option>
+                            <option value="orange_money">Orange Money</option>
+                          </select>
+                        </label>
+                        <label>Référence de transaction *
+                          <input required minLength={6} maxLength={40} value={payRef} onChange={(e) => setPayRef(e.target.value)} placeholder="Ex : TXN-123456" />
+                        </label>
+                      </div>
+                      <label>Numéro du payeur
+                        <input value={payPayer} onChange={(e) => setPayPayer(e.target.value)} placeholder="77 000 00 00" />
+                      </label>
+                      <button className="btn sm" disabled={busy}>{busy ? "Envoi…" : "Envoyer la déclaration"}</button>
+                    </form>
                   )}
                 </div>
               );
@@ -245,6 +324,7 @@ export function PelerinRegistrationPage() {
   const [emergencyPhone, setEmergencyPhone] = useState("");
   const [piece, setPiece] = useState("CNI");
   const [pieceNumber, setPieceNumber] = useState("");
+  const [photo, setPhoto] = useState("");
   const [payMode, setPayMode] = useState<"wave" | "orange_money">("wave");
   const [payRef, setPayRef] = useState("");
   const [payPayer, setPayPayer] = useState(user?.phone || "");
@@ -306,12 +386,23 @@ export function PelerinRegistrationPage() {
   const totalAmount = activeCampaign.tar_badge + activeCampaign.tar_transport + activeCampaign.tar_hebergement + activeCampaign.tar_repas;
   const activePaymentSlot = meta.pn.find((p) => p.op === payMode && isValidSenegalPhone(p.num) && !p.manual);
 
+  async function handleRegPhoto(file: File | undefined) {
+    if (!file) return;
+    try {
+      const dataUrl = await compressBadgePhoto(file);
+      setPhoto(dataUrl);
+    } catch (err) {
+      setNotice({ kind: "error", text: err instanceof Error ? err.message : "Photo invalide." });
+    }
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!supabaseClient || !user || !activeCampaign) return;
     setNotice(null);
     if (!isValidSenegalPhone(tel)) return setNotice({ kind: "error", text: "Numéro de téléphone invalide." });
     if (!cebId || !parishId) return setNotice({ kind: "error", text: "Sélectionnez votre paroisse et votre CEB." });
+    if (!photo) return setNotice({ kind: "error", text: "Ajoutez votre photo d’identité pour votre badge officiel." });
     if (payRef.trim().length < 6) return setNotice({ kind: "error", text: "Saisissez la référence Wave ou Orange Money (minimum 6 caractères)." });
 
     setBusy(true);
@@ -339,6 +430,7 @@ export function PelerinRegistrationPage() {
         cutel: normalizePhone(emergencyPhone),
         piece,
         piecen: pieceNumber.trim(),
+        photo: photo || null,
         paiement: payMode,
         dpay: {
           mode: payMode,
@@ -421,6 +513,25 @@ export function PelerinRegistrationPage() {
           <div className="react-form-row">
             <label>Contact d’urgence<input value={emergency} onChange={(e) => setEmergency(e.target.value)} placeholder="Nom complet" /></label>
             <label>Téléphone d’urgence<input value={emergencyPhone} onChange={(e) => setEmergencyPhone(e.target.value)} placeholder="77 000 00 00" /></label>
+          </div>
+
+          <div className="react-subsection">
+            <h3>Photo pour le badge officiel *</h3>
+            <p className="mu">Choisissez une photo portrait claire. Elle sera imprimée sur votre badge de pèlerin.</p>
+            <div style={{ display: "flex", gap: "1rem", alignItems: "center", flexWrap: "wrap" }}>
+              {photo && <img src={photo} alt="Aperçu du badge" className="react-photo-preview" style={{ marginTop: 0 }} />}
+              <label className="btn sec react-file-button" style={{ width: "fit-content" }}>
+                {photo ? "Changer la photo" : "Choisir une photo"}
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => {
+                    void handleRegPhoto(e.target.files?.[0]);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+            </div>
           </div>
 
           <hr />

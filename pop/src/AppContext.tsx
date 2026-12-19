@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -337,13 +338,7 @@ export function toPaymentRecord(row: Record<string, unknown>, id: number): Payme
   };
 }
 
-const DEMO_RECORDS: PilgrimRecord[] = [
-  { code:"POP-ZIG-2026-DEMO01", pel:"POPENGUINE", ed:2026, nom:"DIOUF", prenom:"Awa", dob:"1998-04-12", tel:"771234501", par:1, sexe:"F", statut:"valide", transport:"bus", paiement:"wave", at:new Date(Date.now()-86400000*2).toISOString(), ceb:"Saint Michel", groupe:"Jeunes", cu:"Marie Diouf", cutel:"771000001", photo:"", dpay:{mode:"wave",ref:"WV-DEMO-001",payer:"771234501",amount:5000,numberId:3,number:"771111111",date:new Date(Date.now()-86400000*2).toISOString(),status:"ok"} },
-  { code:"POP-ZIG-2026-DEMO02", pel:"POPENGUINE", ed:2026, nom:"SAGNA", prenom:"Jean", dob:"2008-09-03", tel:"781234502", par:2, sexe:"M", statut:"soumis", transport:"bateau", paiement:"orange_money", at:new Date(Date.now()-86400000*5).toISOString(), ceb:"Sainte Famille", cu:"Paul Sagna", cutel:"781000002", photo:"", dpay:{mode:"orange_money",ref:"OM-DEMO-002",payer:"781234502",amount:5000,numberId:1,number:"771222222",date:new Date(Date.now()-86400000*5).toISOString(),status:"pend"} },
-  { code:"JMJ-2026-DEMO03", pel:"JMJ", ed:2026, nom:"BADJI", prenom:"Mariam", dob:"2004-01-20", tel:"761234503", par:11, sexe:"F", statut:"valide", transport:"bus", paiement:"especes", at:new Date(Date.now()-86400000*1).toISOString(), ceb:"Notre-Dame", cu:"Fatou Badji", cutel:"761000003", photo:"" },
-  { code:"TEM-2026-DEMO04", pel:"TEMENTO", ed:2026, nom:"CAMARA", prenom:"Ibrahima", dob:"1985-07-15", tel:"701234504", par:20, sexe:"M", statut:"verifie_ceb", transport:"bus", paiement:"wave", at:new Date(Date.now()-86400000*8).toISOString(), ceb:"Saint Pierre", cu:"Ousmane Camara", cutel:"701000004", photo:"", dpay:{mode:"wave",ref:"WV-DEMO-004",payer:"701234504",amount:3000,numberId:3,number:"771111111",date:new Date(Date.now()-86400000*8).toISOString(),status:"ok"} },
-  { code:"ENF-2026-DEMO05", pel:"ENFANTS", ed:2026, nom:"NDIAYE", prenom:"Fatou", dob:"2015-11-02", tel:"771234505", par:21, sexe:"F", statut:"soumis", transport:"bus", paiement:"especes", at:new Date().toISOString(), ceb:"Sainte Therese", cu:"Aminata Ndiaye", cutel:"771000005", photo:"", tut:{nom:"Aminata Ndiaye",tel:"771000005",lien:"mere",consent:true,sign:"Aminata Ndiaye"} },
-];
+const DEMO_RECORDS: PilgrimRecord[] = [];
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [records, setRecordsState] = useState(readPilgrims);
@@ -356,6 +351,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [authMessage, setAuthMessage] = useState("");
   const [publicConfigMessage, setPublicConfigMessage] = useState("");
   const [passwordRecoveryMode, setPasswordRecoveryMode] = useState(false);
+  const signupInProgressRef = useRef(false);
 
   const setRecords = useCallback(
     (updater: (current: PilgrimRecord[]) => PilgrimRecord[]) => {
@@ -590,7 +586,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const subscription = supabaseClient.auth.onAuthStateChange((event, session) => {
       if (event === "PASSWORD_RECOVERY") setPasswordRecoveryMode(true);
       Promise.resolve().then(() => {
-        if (active) void activateSession(session);
+        if (active && !signupInProgressRef.current) void activateSession(session);
       });
     }).data.subscription;
 
@@ -662,28 +658,34 @@ export function AppProvider({ children }: { children: ReactNode }) {
     password: string;
   }) => {
     if (!supabaseClient) throw new Error("Supabase n’est pas configuré.");
-    const { data, error } = await supabaseClient.auth.signUp({
-      email: values.email.trim().toLowerCase(),
-      password: values.password,
-      options: {
-        data: {
-          display_name: `${values.prenom} ${values.nom}`.trim(),
-          prenom: values.prenom.trim(),
-          nom: values.nom.trim(),
-          phone: values.phone.trim(),
-          role: "pelerin",
+    signupInProgressRef.current = true;
+    try {
+      const { data, error } = await supabaseClient.auth.signUp({
+        email: values.email.trim().toLowerCase(),
+        password: values.password,
+        options: {
+          data: {
+            display_name: `${values.prenom} ${values.nom}`.trim(),
+            prenom: values.prenom.trim(),
+            nom: values.nom.trim(),
+            phone: values.phone.trim(),
+            role: "pelerin",
+          },
         },
-      },
-    });
-    if (error) throw new Error(authErrorMessage(error));
-    if (!data.session || !data.user) {
-      return "Compte créé. Confirmez votre adresse e-mail, puis connectez-vous.";
+      });
+      if (error) throw new Error(authErrorMessage(error));
+      if (!data.session || !data.user) {
+        return "Compte créé. Confirmez votre adresse e-mail, puis connectez-vous.";
+      }
+      await ensurePilgrimProfile(data.user);
+      const { error: signOutError } = await supabaseClient.auth.signOut();
+      if (signOutError) throw signOutError;
+      setUser(null);
+      setAuthMessage("");
+      return "Compte pèlerin créé. Connectez-vous avec votre adresse e-mail et votre mot de passe.";
+    } finally {
+      signupInProgressRef.current = false;
     }
-    await ensurePilgrimProfile(data.user);
-    const { error: signOutError } = await supabaseClient.auth.signOut();
-    if (signOutError) throw signOutError;
-    setUser(null);
-    return "Compte pèlerin créé. Connectez-vous avec votre adresse e-mail et votre mot de passe.";
   }, []);
 
   const signUpAdmin = useCallback(async (values: {
@@ -694,36 +696,42 @@ export function AppProvider({ children }: { children: ReactNode }) {
     password: string;
   }) => {
     if (!supabaseClient) throw new Error("Supabase n’est pas configuré.");
-    const { data, error } = await supabaseClient.auth.signUp({
-      email: values.email.trim().toLowerCase(),
-      password: values.password,
-      options: {
-        data: {
-          display_name: `${values.prenom} ${values.nom}`.trim(),
-          prenom: values.prenom.trim(),
-          nom: values.nom.trim(),
-          phone: values.phone.trim(),
-          role: "admin",
+    signupInProgressRef.current = true;
+    try {
+      const { data, error } = await supabaseClient.auth.signUp({
+        email: values.email.trim().toLowerCase(),
+        password: values.password,
+        options: {
+          data: {
+            display_name: `${values.prenom} ${values.nom}`.trim(),
+            prenom: values.prenom.trim(),
+            nom: values.nom.trim(),
+            phone: values.phone.trim(),
+            role: "admin",
+          },
         },
-      },
-    });
-    if (error) throw new Error(authErrorMessage(error));
-    if (!data.session || !data.user) {
-      return "Compte administrateur créé. Confirmez votre adresse e-mail, puis connectez-vous (limite de 3 administrateurs).";
+      });
+      if (error) throw new Error(authErrorMessage(error));
+      if (!data.session || !data.user) {
+        return "Compte administrateur créé. Confirmez votre adresse e-mail, puis connectez-vous (limite de 3 administrateurs).";
+      }
+      const { error: adminError } = await supabaseClient.rpc("register_owner_admin", {
+        p_nom: values.nom.trim(),
+        p_prenom: values.prenom.trim(),
+        p_phone: values.phone.trim(),
+      });
+      if (adminError) {
+        await supabaseClient.auth.signOut().catch(() => undefined);
+        throw adminError;
+      }
+      const { error: signOutError } = await supabaseClient.auth.signOut();
+      if (signOutError) throw signOutError;
+      setUser(null);
+      setAuthMessage("");
+      return "Compte administrateur créé avec succès. Vous pouvez maintenant vous connecter.";
+    } finally {
+      signupInProgressRef.current = false;
     }
-    const { error: adminError } = await supabaseClient.rpc("register_owner_admin", {
-      p_nom: values.nom.trim(),
-      p_prenom: values.prenom.trim(),
-      p_phone: values.phone.trim(),
-    });
-    if (adminError) {
-      await supabaseClient.auth.signOut().catch(() => undefined);
-      throw adminError;
-    }
-    const { error: signOutError } = await supabaseClient.auth.signOut();
-    if (signOutError) throw signOutError;
-    setUser(null);
-    return "Compte administrateur créé avec succès. Vous pouvez maintenant vous connecter.";
   }, []);
 
   const signUpResponsable = useCallback(async (values: {
@@ -738,41 +746,50 @@ export function AppProvider({ children }: { children: ReactNode }) {
     motif: string;
   }) => {
     if (!supabaseClient) throw new Error("Supabase n’est pas configuré.");
-    const { data, error } = await supabaseClient.auth.signUp({
-      email: values.email.trim().toLowerCase(),
-      password: values.password,
-      options: {
-        data: {
-          display_name: `${values.prenom} ${values.nom}`.trim(),
-          prenom: values.prenom.trim(),
-          nom: values.nom.trim(),
-          phone: values.phone.trim(),
-          role: "responsable_ceb",
-          parish_id: values.parishId,
-          ceb_id: values.cebId,
-          ceb_name: values.cebName?.trim() || null,
-          motif: values.motif.trim(),
+    signupInProgressRef.current = true;
+    try {
+      const { data, error } = await supabaseClient.auth.signUp({
+        email: values.email.trim().toLowerCase(),
+        password: values.password,
+        options: {
+          data: {
+            display_name: `${values.prenom} ${values.nom}`.trim(),
+            prenom: values.prenom.trim(),
+            nom: values.nom.trim(),
+            phone: values.phone.trim(),
+            role: "responsable_ceb",
+            parish_id: values.parishId,
+            ceb_id: values.cebId,
+            ceb_name: values.cebName?.trim() || null,
+            motif: values.motif.trim(),
+          },
         },
-      },
-    });
-    if (error) throw new Error(authErrorMessage(error));
-    if (!data.session || !data.user) {
-      return "Demande enregistrée. Confirmez votre adresse e-mail, puis connectez-vous pour finaliser votre demande auprès de l’administrateur.";
+      });
+      if (error) throw new Error(authErrorMessage(error));
+      if (!data.session || !data.user) {
+        return "Demande enregistrée. Confirmez votre adresse e-mail, puis connectez-vous pour finaliser votre demande auprès de l’administrateur.";
+      }
+      const { error: reqError } = await supabaseClient.rpc("register_responsable_request", {
+        p_nom: values.nom.trim(),
+        p_prenom: values.prenom.trim(),
+        p_phone: values.phone.trim(),
+        p_parish_id: values.parishId,
+        p_ceb_id: values.cebId,
+        p_motif: values.motif.trim(),
+        p_ceb_name: values.cebName?.trim() || null,
+      });
+      if (reqError) {
+        await supabaseClient.auth.signOut().catch(() => undefined);
+        throw reqError;
+      }
+      const { error: signOutError } = await supabaseClient.auth.signOut();
+      if (signOutError) throw signOutError;
+      setUser(null);
+      setAuthMessage("");
+      return "Compte créé avec le statut « En attente de validation ». L’administrateur vérifiera votre demande et activera votre compte.";
+    } finally {
+      signupInProgressRef.current = false;
     }
-    const { error: reqError } = await supabaseClient.rpc("register_responsable_request", {
-      p_nom: values.nom.trim(),
-      p_prenom: values.prenom.trim(),
-      p_phone: values.phone.trim(),
-      p_parish_id: values.parishId,
-      p_ceb_id: values.cebId,
-      p_motif: values.motif.trim(),
-      p_ceb_name: values.cebName?.trim() || null,
-    });
-    if (reqError) throw reqError;
-    const { error: signOutError } = await supabaseClient.auth.signOut();
-    if (signOutError) throw signOutError;
-    setUser(null);
-    return "Compte créé avec le statut « En attente de validation ». L’administrateur vérifiera votre demande et vous transmettra une clé d’accès unique.";
   }, []);
 
   const updateMyProfile = useCallback(async (values: {
@@ -1104,43 +1121,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
     ]);
     let added = 0;
     let updated = 0;
-    const nextRecords = [...records];
+    const prevByCode = new Map(records.map((r) => [r.code, r]));
+    const nextRecords: PilgrimRecord[] = [];
     remoteRecords.forEach((row) => {
       const record = fromSupabaseRecord(row);
       if (!record) return;
-      const index = nextRecords.findIndex((current) => current.code === record.code);
-      if (index < 0) {
-        nextRecords.push(record);
-        added += 1;
-      } else {
-        nextRecords[index] = record;
-        updated += 1;
-      }
+      if (prevByCode.has(record.code)) updated += 1;
+      else added += 1;
+      nextRecords.push(record);
     });
-    let paymentCount = 0;
-    const nextPayments = [...meta.pay];
+    const nextPayments: PaymentRecord[] = [];
     remotePayments.forEach((row, index) => {
       const payment = toPaymentRecord(row, index + 1);
-      if (!payment) return;
-      const exists = nextPayments.some((current) =>
-        current.code === payment.code &&
-        current.date === payment.date &&
-        current.montant === payment.montant &&
-        current.mode === payment.mode &&
-        current.ref === payment.ref
-      );
-      if (!exists) {
-        nextPayments.push({ ...payment, id: ++paymentCount + meta.seq });
-      }
+      if (payment) nextPayments.push(payment);
     });
-    const changedPayments = nextPayments.length - meta.pay.length;
     setRecords(() => nextRecords);
     setMeta((current) => ({
       ...current,
       pay: nextPayments,
-      seq: current.seq + changedPayments,
+      seq: nextPayments.length,
     }));
-    return { added, updated, payments: changedPayments };
+    return { added, updated, payments: nextPayments.length };
   }, [meta, records, setMeta, setRecords, user]);
 
   const enableDemoMode = useCallback(() => {

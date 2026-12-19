@@ -17,7 +17,8 @@ function parseStored<T>(key: string, fallback: T): T {
 
 export function readPilgrims(): PilgrimRecord[] {
   const value = parseStored<unknown>(PILGRIMS_KEY, []);
-  return Array.isArray(value) ? (value as PilgrimRecord[]) : [];
+  if (!Array.isArray(value)) return [];
+  return (value as PilgrimRecord[]).filter((r) => !/-DEMO\d+$/i.test(String(r?.code || "")));
 }
 
 export function readMeta(): LocalMeta {

@@ -10,6 +10,7 @@ import {
 } from "react-router-dom";
 import type { UserRole } from "./domain";
 import { AppProvider, useApp } from "./AppContext";
+import logoUrl from "../assets/logo.png";
 import "./react.css";
 
 const HomePage = lazy(() => import("./Screens").then((pages) => ({ default: pages.HomePage })));
@@ -23,9 +24,8 @@ const MySpacePage = lazy(() => import("./Screens").then((pages) => ({ default: p
 const ProfilePage = lazy(() => import("./Screens").then((pages) => ({ default: pages.ProfilePage })));
 const AdminHomePage = lazy(() => import("./Screens").then((pages) => ({ default: pages.AdminHomePage })));
 const AdminRegistrationsPage = lazy(() => import("./Screens").then((pages) => ({ default: pages.AdminRegistrationsPage })));
-const AdminPaymentsPage = lazy(() => import("./Screens").then((pages) => ({ default: pages.AdminPaymentsPage })));
+const AdminPaymentsPage = lazy(() => import("./pages/AdminPayments").then((pages) => ({ default: pages.AdminPaymentsPage })));
 const AdminTeamPage = lazy(() => import("./Screens").then((pages) => ({ default: pages.AdminTeamPage })));
-const AdminSettingsPage = lazy(() => import("./Screens").then((pages) => ({ default: pages.AdminSettingsPage })));
 const AdminExportsPage = lazy(() => import("./Screens").then((pages) => ({ default: pages.AdminExportsPage })));
 const AdminAnalyticsPage = lazy(() => import("./Screens").then((pages) => ({ default: pages.AdminAnalyticsPage })));
 
@@ -131,21 +131,20 @@ function AppLayout() {
         <Route path="/admin/echanges" element={<ProtectedRoute roles={["admin", "paroisse"]}><AdminExchangesPage /></ProtectedRoute>} />
         <Route path="/admin/invitations" element={<ProtectedRoute roles={["admin"]}><AdminInvitationsPage /></ProtectedRoute>} />
         <Route path="/admin/disponibilite" element={<ProtectedRoute roles={["admin"]}><AdminPilgrimageAvailabilityPage /></ProtectedRoute>} />
-        <Route path="/admin/reglages" element={<ProtectedRoute roles={["admin"]}><AdminSettingsPage /></ProtectedRoute>} />
+        <Route path="/admin/reglages" element={<Navigate to="/admin/campagnes" replace />} />
         <Route path="/admin/journal" element={<ProtectedRoute roles={["admin"]}><AdminAuditPage /></ProtectedRoute>} />
         <Route path="*" element={<Navigate to={user ? homeForUser(user) : "/"} replace />} />
       </Routes>
     </Suspense>
   );
   const managementLinks: Array<[string, string]> = user?.role === "admin" ? [
-    ["/admin/dashboard", "Tableau de bord global"],
+    ["/admin/dashboard", "Tableau de bord"],
     ["/admin/campagnes", "Campagnes de pèlerinage"],
-    ["/admin/responsables", "Responsables de CEB & clés"],
+    ["/admin/responsables", "Responsables de CEB"],
     ["/admin/cebs", "Gestion des CEB"],
     ["/admin/pelerins", "Pèlerins & exports"],
     ["/admin/paiements", "Paiements & caisse"],
-    ["/admin/equipe", "Comptes et accès"],
-    ["/admin/reglages", "Réglages et tarifs"],
+    ["/admin/equipe", "Comptes utilisateurs"],
     ["/admin/journal", "Journal d’audit"],
   ] : user?.role === "responsable_ceb" ? [
     ["/responsable/dashboard", "Tableau de bord Responsable de CEB"],
@@ -161,7 +160,9 @@ function AppLayout() {
     <div className="react-app">
       <header className="react-header">
         <div className="react-header-brand">
-          <Link className="react-logo" to={user ? homeForUser(user) : "/"} aria-label="Pèlerinages Digital — accueil">✝</Link>
+          <Link className="react-logo" to={user ? homeForUser(user) : "/"} aria-label="Pèlerinages Digital — accueil">
+            <img src={logoUrl} alt="Logo Pèlerinages Digital" />
+          </Link>
           <div><span className="react-eyebrow">PLATEFORME DES PÈLERINAGES</span><b>Pèlerinages Digital</b></div>
         </div>
         {!isManagement && <>
@@ -184,9 +185,28 @@ function AppLayout() {
       </header>
       {error && <div className="react-global-error" role="alert">{error}</div>}
       <div className="react-topline">
-        <span>{title}</span>
-        {user && <span>{user.nom} · {user.role === "admin" ? "Administrateur" : user.role === "paroisse" ? "Responsable paroissial" : user.role === "responsable_ceb" ? "Responsable de CEB" : "Pèlerin"}</span>}
-        {!user && authLoading && <span>Vérification de la session…</span>}
+        <div className="react-topline-left">
+          <span className="react-topline-dot" aria-hidden="true" />
+          <span className="react-topline-title">{title}</span>
+          {user?.role === "responsable_ceb" && user.cebNames && user.cebNames.length > 0 && (
+            <span className="react-topline-scope">{user.cebNames.join(", ")}</span>
+          )}
+        </div>
+        {user ? (
+          <span className="react-topline-role">
+            {user.role === "admin"
+              ? "Administrateur"
+              : user.role === "paroisse"
+                ? "Responsable paroissial"
+                : user.role === "responsable_ceb"
+                  ? "Responsable"
+                  : "Pèlerin"}
+          </span>
+        ) : authLoading ? (
+          <span className="react-topline-loading">Vérification de la session…</span>
+        ) : (
+          <span className="react-topline-scope">Diocèse de Ziguinchor · Casamance</span>
+        )}
       </div>
       {publicConfigMessage && <div className="react-global-warning" role="status">{publicConfigMessage}</div>}
       {isManagement ? (
@@ -210,8 +230,10 @@ function AppLayout() {
                 >{label}</Link>
               ))}
             </nav>
-            {user?.role === "pelerin" && <Link className="react-management-site-link" to="/">Accueil / Explications du site</Link>}
-            <button type="button" className="react-management-logout" onClick={() => void logOut()}>Déconnexion</button>
+            <div className="react-management-footer">
+              {user?.role === "pelerin" && <Link className="react-management-site-link" to="/">Accueil / Explications du site</Link>}
+              <button type="button" className="react-management-logout" onClick={() => void logOut()}>Déconnexion</button>
+            </div>
           </aside>
           <main className="react-main react-management-main">{routeContent}</main>
         </div>

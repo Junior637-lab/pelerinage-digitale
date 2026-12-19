@@ -1,6 +1,16 @@
 .react-app {
   min-height: 100vh;
+  display: flex;
+  flex-direction: column;
   color: var(--tx);
+}
+main.react-main {
+  max-width: none;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  flex: 1 0 auto;
+  min-height: calc(100vh - 150px);
 }
 
 .react-header {
@@ -14,114 +24,243 @@
   padding: 12px clamp(16px, 4vw, 56px);
   overflow: visible;
   border-radius: 0;
-  background: linear-gradient(110deg, #12306b, #1d4f9f);
+  background: linear-gradient(105deg, #0e2758 0%, #173f85 55%, #1d4f9f 100%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
   color: #fff;
-  box-shadow: 0 5px 18px rgba(13, 35, 75, .2);
+  box-shadow: 0 4px 20px rgba(10, 26, 58, 0.16);
 }
 
 .react-header-brand {
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 12px;
   min-width: max-content;
 }
 
-.react-header-brand > div { display: grid; }
-.react-header-brand .react-eyebrow { color: #f3d57a; font-size: 9px; }
-.react-header-brand b { font-size: 17px; }
+.react-header-brand > div { display: grid; gap: 1px; }
+.react-header-brand .react-eyebrow { color: #f3d57a; font-size: 9px; letter-spacing: 0.14em; }
+.react-header-brand b { font-size: 16.5px; letter-spacing: -0.01em; }
 .react-logo {
   display: grid;
-  width: 42px;
-  height: 42px;
+  width: 44px;
+  height: 44px;
   place-items: center;
-  border: 2px solid rgba(255,255,255,.75);
+  overflow: hidden;
+  border: 2px solid rgba(243, 213, 122, 0.85);
   border-radius: 50%;
-  color: #f3d57a;
-  font-size: 23px;
+  background: #fff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
   text-decoration: none;
+  flex-shrink: 0;
+}
+.react-logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
-.react-nav { display: flex; align-items: center; gap: 5px; }
+.react-nav { display: flex; align-items: center; gap: 6px; }
 .react-nav a, .react-nav-account {
-  padding: 9px 11px;
+  padding: 8px 13px;
   border: 0;
   border-radius: 9px;
   background: transparent;
-  color: rgba(255,255,255,.9);
+  color: rgba(255, 255, 255, 0.88);
   font: inherit;
   font-size: 13px;
   font-weight: 650;
   text-decoration: none;
   cursor: pointer;
+  transition: background 0.15s, color 0.15s;
 }
-.react-nav a:hover, .react-nav a.active, .react-nav-account:hover { background: rgba(255,255,255,.15); color: #fff; }
-.react-nav .react-nav-cta { background: #d4a72c; color: #1a1300; }
+.react-nav a:hover, .react-nav-account:hover {
+  background: rgba(255, 255, 255, 0.13);
+  color: #fff;
+}
+.react-nav a.active {
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+  box-shadow: inset 0 -2px 0 #f3d57a;
+}
+.react-nav .react-nav-cta {
+  background: #d4a72c;
+  color: #1a1300;
+  font-weight: 750;
+  margin-left: 4px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+}
+.react-nav .react-nav-cta:hover {
+  background: #e2b73b;
+  color: #1a1300;
+}
 .react-menu-toggle { display: none; }
 
 .react-topline {
   display: flex;
+  align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 9px clamp(16px, 4vw, 56px);
+  gap: 14px;
+  padding: 10px clamp(16px, 4vw, 56px);
   border-bottom: 1px solid var(--bd);
+  background: color-mix(in srgb, var(--card) 86%, var(--bg));
+  backdrop-filter: blur(8px);
+  color: var(--mu);
+  font-size: 12.5px;
+}
+.react-topline-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.react-topline-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--gold);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--gold) 22%, transparent);
+  flex-shrink: 0;
+}
+.react-topline-title {
+  color: var(--tx);
+  font-weight: 750;
+  font-size: 13px;
+  letter-spacing: -0.01em;
+}
+.react-topline-scope {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--pr2);
+  color: var(--pr);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.react-topline-user {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 5px;
+  border: 1px solid var(--bd);
+  border-radius: 999px;
   background: var(--card);
+  box-shadow: 0 1px 4px rgba(10, 22, 46, 0.06);
+}
+.react-topline-avatar {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #1d4f9f, #12306b);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+.react-topline-name {
+  color: var(--tx);
+  font-weight: 700;
+  font-size: 12.5px;
+}
+.react-topline-role {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--pr) 14%, transparent);
+  color: var(--pr);
+  font-size: 11px;
+  font-weight: 750;
+}
+.react-topline-loading {
   color: var(--mu);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
 }
-.react-topline span:last-child { text-align: right; }
-.react-main { min-height: calc(100vh - 150px); }
 .react-management-layout {
   display: grid;
-  grid-template-columns: 248px minmax(0, 1fr);
+  grid-template-columns: 260px minmax(0, 1fr);
   min-height: calc(100vh - 150px);
 }
 .react-management-sidebar {
   position: sticky;
-  top: 67px;
+  top: 69px;
   align-self: start;
   display: flex;
-  max-height: calc(100vh - 67px);
-  min-height: calc(100vh - 150px);
+  height: calc(100vh - 69px);
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
   overflow-y: auto;
-  padding: 22px 14px;
+  padding: 20px 14px 18px;
   border-right: 1px solid var(--bd);
-  background: var(--card);
+  background: color-mix(in srgb, var(--card) 94%, var(--bg));
 }
 .react-management-label {
-  padding: 0 10px;
+  padding: 0 10px 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--bd);
   color: var(--mu);
-  font-size: 10px;
-  font-weight: 850;
-  letter-spacing: .12em;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.13em;
 }
-.react-management-sidebar nav { display: grid; gap: 4px; }
-.react-management-sidebar nav a,
+.react-management-sidebar nav { display: grid; gap: 3px; }
+.react-management-sidebar nav a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border: 0;
+  border-left: 3px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--mu);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.react-management-sidebar nav a:hover {
+  background: color-mix(in srgb, var(--pr) 9%, transparent);
+  color: var(--tx);
+}
+.react-management-sidebar nav a.active {
+  background: var(--pr2);
+  border-left-color: var(--gold);
+  color: var(--pr);
+  font-weight: 750;
+}
+.react-management-footer {
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px solid var(--bd);
+  display: grid;
+  gap: 6px;
+}
 .react-management-site-link,
 .react-management-logout {
-  padding: 10px;
+  width: 100%;
+  padding: 10px 12px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 9px;
   background: transparent;
-  color: var(--tx);
   font: inherit;
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 650;
   text-align: left;
   text-decoration: none;
   cursor: pointer;
+  transition: background 0.15s, color 0.15s;
 }
-.react-management-sidebar nav a:hover,
-.react-management-sidebar nav a.active {
-  background: var(--pr2);
-  color: var(--pr);
-}
-.react-management-site-link { border-top: 1px solid var(--bd); border-radius: 0; padding-top: 14px; }
-.react-management-logout { color: var(--er); }
-.react-management-main { min-width: 0; }
-.react-management-main .react-content { width: min(1260px, 100%); }
+.react-management-site-link { color: var(--tx); }
+.react-management-site-link:hover { background: var(--pr2); color: var(--pr); }
+.react-management-logout { color: var(--ko); }
+.react-management-logout:hover { background: color-mix(in srgb, var(--ko) 12%, transparent); }
+.react-management-main { min-width: 0; padding: 0; }
+.react-management-main .react-content { width: min(1240px, 100%); margin: 0 auto; padding: 28px clamp(18px, 3vw, 40px) 52px; }
 .react-file-button { position: relative; overflow: hidden; }
 .react-file-button input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .react-footer {
@@ -137,78 +276,277 @@
 .react-global-warning { padding: 10px clamp(16px, 4vw, 56px); background: color-mix(in srgb, var(--wa) 14%, var(--card)); color: var(--wa); font-size: 12px; }
 
 .react-page { min-height: 55vh; }
-.react-content { width: min(1120px, 100%); margin: 0 auto; padding: 26px clamp(16px, 4vw, 34px) 48px; }
-.react-page-title { margin: 4px 0 22px; }
-.react-page-title h1 { margin: 5px 0; font-size: clamp(26px, 4vw, 36px); letter-spacing: -.025em; }
-.react-page-title p { margin: 4px 0; max-width: 720px; color: var(--mu); }
+.react-content { width: min(1160px, 100%); margin: 0 auto; padding: 28px clamp(18px, 4vw, 40px) 56px; }
+.react-page-title { margin: 0 0 24px; padding-bottom: 16px; border-bottom: 1px solid var(--bd); }
+.react-page-title h1 { margin: 6px 0 4px; font-size: clamp(24px, 3.2vw, 34px); font-weight: 800; letter-spacing: -.025em; }
+.react-page-title p { margin: 4px 0 0; max-width: 720px; color: var(--mu); font-size: 14.5px; line-height: 1.55; }
 .react-eyebrow { color: var(--pr); font-size: 10px; font-weight: 850; letter-spacing: .13em; }
 
 .react-welcome {
   position: relative;
   display: flex;
-  min-height: 340px;
+  min-height: 360px;
   align-items: center;
   overflow: hidden;
-  padding: 42px clamp(22px, 8vw, 100px);
+  padding: 48px clamp(22px, 8vw, 100px);
   background:
-    radial-gradient(circle at 82% 50%, rgba(212,167,44,.27), transparent 25%),
-    linear-gradient(110deg, #0b2150 0%, #164184 65%, #1d4f9f 100%);
+    radial-gradient(circle at 80% 45%, rgba(212, 167, 44, 0.2), transparent 36%),
+    linear-gradient(112deg, #0a1d47 0%, #143a78 60%, #1d4f9f 100%);
   color: #fff;
 }
-.react-welcome-copy { position: relative; z-index: 1; width: min(720px, 100%); }
+.react-welcome-copy { position: relative; z-index: 2; width: min(680px, 100%); }
 .react-welcome .react-eyebrow { color: #f3d57a; }
-.react-welcome h1 { max-width: 660px; margin: 10px 0; font-size: clamp(32px, 5vw, 54px); line-height: 1.06; letter-spacing: -.035em; }
-.react-welcome p { max-width: 590px; margin: 14px 0 0; color: rgba(255,255,255,.82); font-size: 17px; }
+.react-welcome h1 { max-width: 640px; margin: 10px 0; font-size: clamp(30px, 4.6vw, 50px); line-height: 1.08; letter-spacing: -.03em; }
+.react-welcome p { max-width: 560px; margin: 14px 0 0; color: rgba(255,255,255,.86); font-size: 16.5px; line-height: 1.55; }
+.react-welcome-photo {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: min(46%, 560px);
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.22;
+  mask-image: linear-gradient(to left, rgba(0, 0, 0, 1) 25%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to left, rgba(0, 0, 0, 1) 25%, transparent 100%);
+  pointer-events: none;
+}
 .react-welcome-mark { position: absolute; right: 12%; color: rgba(255,255,255,.12); font-size: clamp(180px, 27vw, 350px); line-height: 1; }
-.react-actions { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 14px; align-items: center; }
+.react-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; align-items: center; }
 .react-content .react-actions { margin: 8px 0 16px; }
-.react-welcome .btn.ghost { border-color: rgba(255,255,255,.5); color: #fff; }
+.react-welcome .btn.ghost { border-color: rgba(255,255,255,.45); color: #fff; backdrop-filter: blur(4px); }
 .react-welcome .react-eyebrow { color: #f3d57a; }
-.react-page .card { margin: 12px 0; }
+.react-page .card { margin: 14px 0; }
 .react-current-event { display: flex; align-items: center; justify-content: space-between; gap: 22px; border-left: 4px solid var(--gold); }
 .react-current-event h2 { margin: 5px 0; }
 .react-current-event p { margin: 0; }
-.react-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
-.react-grid .card { margin: 0; }
-.react-event-icon { display: inline-grid; width: 48px; height: 48px; place-items: center; border-radius: 15px; background: var(--pr2); font-size: 25px; }
+.react-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
+.react-grid .card { margin: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 10px; }
+.react-event-icon { display: inline-grid; width: 48px; height: 48px; place-items: center; border-radius: 14px; background: var(--pr2); font-size: 24px; }
+.react-event-code {
+  display: inline-block;
+  align-self: flex-start;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: var(--pr2);
+  color: var(--pr);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+.react-card {
+  background: var(--card);
+  border: 1px solid var(--bd);
+  border-radius: 14px;
+  padding: 22px;
+  margin: 14px 0;
+  box-shadow: 0 2px 10px rgba(15, 31, 58, 0.04);
+}
+.react-card h2 { margin-top: 0; font-size: 18px; letter-spacing: -0.015em; }
+.react-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 16px;
+  margin: 14px 0;
+}
+.react-grid-2 > .react-card { margin: 0; }
+.react-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+.react-kpi {
+  display: grid;
+  gap: 6px;
+  padding: 16px 18px;
+  border: 1px solid var(--bd);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: 0 1px 6px rgba(15, 31, 58, 0.035);
+}
+.react-kpi span { color: var(--mu); font-size: 12px; font-weight: 600; }
+.react-kpi b { color: var(--pr); font-size: 26px; font-weight: 800; letter-spacing: -0.02em; }
+.react-list { display: grid; gap: 4px; }
+.react-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--pr2);
+  color: var(--pr);
+  font-size: 11.5px;
+  font-weight: 750;
+  white-space: nowrap;
+}
 .react-event-card h2 { font-size: 18px; }
 .react-next-steps h2 { margin-top: 0; }
 .react-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 .react-steps > div { display: flex; align-items: center; gap: 12px; padding: 13px; border-radius: 12px; background: var(--pr2); }
 .react-steps b { color: var(--pr); font-size: 23px; }
 
-.react-auth-layout { display: grid; grid-template-columns: minmax(220px, .75fr) minmax(320px, 520px); justify-content: center; align-items: start; gap: 28px; width: min(1000px, 100%); margin: auto; padding: 36px 20px 55px; }
-.react-auth-intro { align-self: center; padding: 20px 0; }
-.react-auth-intro h1 { margin: 9px 0; font-size: clamp(28px, 4vw, 42px); line-height: 1.08; }
-.react-auth-intro p { color: var(--mu); }
-.react-auth-card { width: 100%; margin: 0 !important; }
-.react-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 12px; background: var(--pr2); }
-.react-tabs button { padding: 10px; border: 0; border-radius: 9px; background: transparent; color: var(--mu); font: inherit; font-weight: 700; cursor: pointer; }
-.react-tabs button.active { background: var(--card); color: var(--pr); box-shadow: 0 1px 5px rgba(0,0,0,.1); }
-.react-form { display: grid; gap: 13px; }
-.react-form h2 { margin: 5px 0 0; }
-.react-form label { display: grid; gap: 6px; font-size: 13px; font-weight: 700; }
+.react-auth-layout {
+  display: grid;
+  grid-template-columns: minmax(320px, 1fr) minmax(380px, 470px);
+  justify-content: center;
+  align-items: center;
+  gap: clamp(28px, 5vw, 64px);
+  width: min(1080px, 100%);
+  margin: 0 auto;
+  padding: clamp(32px, 5vw, 64px) clamp(18px, 4vw, 36px);
+}
+.react-auth-intro {
+  display: grid;
+  gap: 14px;
+  align-self: center;
+  padding: 12px 0;
+}
+.react-auth-intro .react-eyebrow {
+  display: inline-block;
+  width: fit-content;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--pr) 14%, transparent);
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+}
+.react-auth-intro h1 {
+  margin: 0;
+  max-width: 460px;
+  font-size: clamp(30px, 3.6vw, 44px);
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+}
+.react-auth-intro > p {
+  margin: 0;
+  max-width: 440px;
+  color: var(--mu);
+  font-size: 15.5px;
+  line-height: 1.6;
+}
+.react-auth-points {
+  display: grid;
+  gap: 10px;
+  margin-top: 8px;
+  padding-top: 18px;
+  border-top: 1px solid var(--bd);
+  max-width: 440px;
+}
+.react-auth-point {
+  display: grid;
+  gap: 2px;
+  padding-left: 12px;
+  border-left: 3px solid var(--gold);
+}
+.react-auth-point b {
+  font-size: 13.5px;
+  color: var(--tx);
+}
+.react-auth-point span {
+  font-size: 12.5px;
+  color: var(--mu);
+}
+.react-auth-card {
+  width: 100%;
+  margin: 0 !important;
+  padding: 28px !important;
+  border-radius: 18px !important;
+  border: 1px solid var(--bd) !important;
+  box-shadow: 0 20px 50px rgba(8, 20, 44, 0.18) !important;
+}
+.react-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 14px;
+  border-radius: 11px;
+  background: var(--pr2);
+  border: 1px solid var(--bd);
+}
+.react-tabs button {
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--mu);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, box-shadow 0.15s;
+}
+.react-tabs button.active {
+  background: var(--card);
+  color: var(--pr);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+}
+.react-form { display: grid; gap: 15px; }
+.react-form h2 { margin: 2px 0 4px; font-size: 20px; font-weight: 800; letter-spacing: -0.02em; }
+.react-form label { display: grid; gap: 6px; font-size: 12.5px; font-weight: 700; color: var(--tx); }
 .react-form input, .react-form select, .react-form textarea {
   width: 100%;
-  min-height: 43px;
-  padding: 10px 12px;
+  min-height: 45px;
+  padding: 10px 14px;
   border: 1px solid var(--bd);
-  border-radius: 9px;
+  border-radius: 10px;
   outline: none;
-  background: var(--card);
+  background: color-mix(in srgb, var(--bg) 55%, var(--card));
   color: var(--tx);
   font: inherit;
   font-size: 14px;
+  transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
 }
-.react-form input:focus, .react-form select:focus, .react-form textarea:focus { border-color: var(--pr); box-shadow: 0 0 0 3px color-mix(in srgb, var(--pr) 15%, transparent); }
+.react-form input:-webkit-autofill,
+.react-form input:-webkit-autofill:hover,
+.react-form input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--tx);
+  -webkit-box-shadow: 0 0 0 1000px color-mix(in srgb, var(--bg) 55%, var(--card)) inset;
+  transition: background-color 5000s ease-in-out 0s;
+}
+.react-form input:focus, .react-form select:focus, .react-form textarea:focus {
+  border-color: var(--pr);
+  background: var(--card);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--pr) 18%, transparent);
+}
+.react-app .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 18px;
+  border-radius: 10px;
+  font-weight: 700;
+  font-size: 14px;
+  letter-spacing: -0.005em;
+  transition: transform 0.1s, filter 0.15s, box-shadow 0.15s;
+}
+.react-app .btn:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+.react-app .btn:active:not(:disabled) {
+  transform: translateY(0);
+}
+.react-app .btn.google {
+  background: var(--card);
+  color: var(--tx);
+  border: 1px solid var(--bd);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+}
+.react-app .btn.google:hover:not(:disabled) {
+  border-color: var(--pr);
+  background: var(--pr2);
+}
 .react-form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .react-full { width: 100%; }
 .react-divider { display: flex; align-items: center; gap: 10px; color: var(--mu); font-size: 12px; }
 .react-divider::before, .react-divider::after { content: ""; height: 1px; flex: 1; background: var(--bd); }
 .react-text-button { justify-self: center; padding: 6px; border: 0; background: transparent; color: var(--pr); font: inherit; cursor: pointer; }
-.react-choice-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.react-choice-grid button { display: grid; gap: 4px; min-height: 84px; padding: 12px; border: 1px solid var(--bd); border-radius: 10px; background: var(--card); color: var(--tx); text-align: left; cursor: pointer; }
-.react-choice-grid button.selected { border-color: var(--pr); box-shadow: 0 0 0 2px color-mix(in srgb, var(--pr) 15%, transparent); }
+.react-choice-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.react-choice-grid button { display: grid; gap: 4px; min-height: 76px; padding: 12px 14px; border: 1px solid var(--bd); border-radius: 10px; background: var(--card); color: var(--tx); text-align: left; cursor: pointer; transition: border-color 0.15s, box-shadow 0.15s, background 0.15s; }
+.react-choice-grid button:hover { border-color: var(--pr); }
+.react-choice-grid button.selected { border-color: var(--pr); background: color-mix(in srgb, var(--pr) 6%, var(--card)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--pr) 15%, transparent); }
 .react-choice-grid small { color: var(--mu); }
 .react-admin-signup { padding: 12px; border-radius: 10px; background: var(--pr2); }
 .react-admin-signup p { margin-top: 0; color: var(--mu); font-size: 13px; }
@@ -219,6 +557,40 @@
 .react-notice.ok { background: color-mix(in srgb, var(--ok) 13%, var(--card)); color: var(--ok); }
 .react-notice.error { background: color-mix(in srgb, var(--ko) 12%, var(--card)); color: var(--ko); }
 .react-notice.info { background: var(--pr2); color: var(--pr); }
+
+.react-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(8, 18, 38, 0.72);
+  backdrop-filter: blur(6px);
+}
+.react-modal {
+  width: min(440px, 100%);
+  display: grid;
+  gap: 12px;
+  padding: 26px;
+  border-radius: 16px;
+  border: 1px solid var(--bd);
+  border-top: 4px solid var(--ok);
+  background: var(--card);
+  color: var(--tx);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+}
+.react-modal h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.react-modal p {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.55;
+}
 
 .react-form-card { max-width: 780px; margin-left: auto !important; margin-right: auto !important; }
 .react-form-card h3, .react-subsection h3 { margin: 8px 0 0; }
@@ -294,6 +666,9 @@
 .react-faq p { margin-bottom: 0; color: var(--mu); }
 
 @media (max-width: 860px) {
+  .react-auth-layout { grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 24px 16px 40px; }
+  .react-auth-intro h1 { max-width: none; }
+  .react-auth-points { max-width: none; }
   .react-header { flex-wrap: wrap; }
   .react-management-layout { grid-template-columns: minmax(0, 1fr); }
   .react-management-sidebar {

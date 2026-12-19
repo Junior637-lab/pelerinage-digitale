@@ -52,7 +52,12 @@ grant usage, select on sequence public.pilgrimage_campaigns_id_seq to authentica
 drop policy if exists campaigns_public_read_non_draft on public.pilgrimage_campaigns;
 create policy campaigns_public_read_non_draft
   on public.pilgrimage_campaigns for select to anon, authenticated
-  using (status <> 'brouillon' or private.is_admin());
+  using (status <> 'brouillon');
+
+drop policy if exists campaigns_admin_read_all on public.pilgrimage_campaigns;
+create policy campaigns_admin_read_all
+  on public.pilgrimage_campaigns for select to authenticated
+  using (private.is_admin());
 
 drop policy if exists campaigns_admin_manage on public.pilgrimage_campaigns;
 create policy campaigns_admin_manage
@@ -115,6 +120,47 @@ $$;
 
 revoke all on function public.update_my_profile(text, text, text) from public, anon;
 grant execute on function public.update_my_profile(text, text, text) to authenticated;
+
+-- Mise à jour sécurisée de la photo de badge d'une inscription par son pèlerin
+create or replace function public.update_my_pilgrim_photo(
+  p_code text,
+  p_photo text
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_pilgrim public.pilgrims;
+begin
+  if auth.uid() is null then
+    raise exception 'Connexion requise.';
+  end if;
+  if p_photo is null or length(trim(p_photo)) = 0 or left(trim(p_photo), 11) <> 'data:image/' then
+    raise exception 'Format de photo invalide.';
+  end if;
+  if length(p_photo) > 600000 then
+    raise exception 'Photo trop volumineuse. Choisissez une image plus légère.';
+  end if;
+
+  select * into v_pilgrim from public.pilgrims
+  where code = p_code and user_id = auth.uid() for update;
+  if not found then
+    raise exception 'Inscription introuvable.';
+  end if;
+  if v_pilgrim.statut in ('annule', 'annulee', 'refuse') then
+    raise exception 'Cette inscription ne peut plus être modifiée.';
+  end if;
+
+  update public.pilgrims
+  set photo = p_photo
+  where code = p_code;
+end;
+$$;
+
+revoke all on function public.update_my_pilgrim_photo(text, text) from public, anon;
+grant execute on function public.update_my_pilgrim_photo(text, text) to authenticated;
 
 -- ----------------------------------------------------------------------------
 -- 2b. CRÉATION SIMPLIFIÉE DE COMPTE ADMINISTRATEUR (LIMITE STRICTE : 3 MAX)
@@ -515,6 +561,48 @@ $$;
 
 revoke all on function public.review_responsable_request(bigint, text, bigint, text) from public, anon;
 grant execute on function public.review_responsable_request(bigint, text, bigint, text) to authenticated;
+
+-- Vérification publique minimale du statut d'approbation d'un responsable de CEB (pour pop-up à la connexion)
+create or replace function public.check_responsable_approval_status(p_email text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_email text := lower(trim(coalesce(p_email, '')));
+  v_req public.ceb_responsable_requests;
+  v_ceb_name text := '';
+begin
+  if v_email = '' or v_email !~ '^[^\s@]+@[^\s@]+\.[^\s@]+$' then
+    return jsonb_build_object('status', 'none');
+  end if;
+
+  select r.* into v_req
+  from public.ceb_responsable_requests r
+  join public.staff_profiles sp on sp.user_id = r.user_id
+  where lower(sp.email) = v_email
+    and sp.role = 'responsable_ceb'
+  order by r.created_at desc
+  limit 1;
+
+  if not found then
+    return jsonb_build_object('status', 'none');
+  end if;
+
+  if v_req.requested_ceb_id is not null then
+    select nom into v_ceb_name from public.ceb where id = v_req.requested_ceb_id;
+  end if;
+
+  return jsonb_build_object(
+    'status', v_req.status,
+    'ceb_name', coalesce(v_ceb_name, '')
+  );
+end;
+$$;
+
+revoke all on function public.check_responsable_approval_status(text) from public;
+grant execute on function public.check_responsable_approval_status(text) to anon, authenticated;
 
 -- Création / renouvellement / activation de clé liée à un responsable et une CEB
 drop function if exists public.create_ceb_invitation(bigint, text, text, text, integer, timestamptz, uuid);

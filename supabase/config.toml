@@ -5,3 +5,6 @@ verify_jwt = false
 
 [functions.ceb-invitation]
 verify_jwt = false
+
+[functions.send-approval-email]
+verify_jwt = false

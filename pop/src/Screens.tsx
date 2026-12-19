@@ -20,6 +20,8 @@ import {
 import { fromSupabaseRecord, toPaymentRecord, useApp, type StaffProfile } from "./AppContext";
 import { supabaseClient } from "./supabaseClient";
 import { readDraft, writeDraft, clearDraft } from "./storage";
+import { formatAuditTitle } from "./pages/exportUtils";
+import egliseUrl from "../assets/eglise.jpg";
 
 type Notice = { kind: "ok" | "error" | "info"; text: string };
 type RegistrationWindow = { open: boolean; message: string };
@@ -117,28 +119,28 @@ export function HomePage() {
           <h1>Bienvenue dans la plateforme des pèlerinages</h1>
           <p>Un seul espace pour découvrir les pèlerinages, préparer votre participation et suivre vos démarches.</p>
           <div className="react-actions">
-            <button className="btn gold" onClick={() => navigate(user?.role === "pelerin" ? "/pelerin/inscription" : "/inscription")}>📝 S’inscrire</button>
+            <button className="btn gold" onClick={() => navigate(user?.role === "pelerin" ? "/pelerin/inscription" : "/inscription")}>S’inscrire</button>
             <button className="btn ghost" onClick={() => navigate("/pelerinages")}>Découvrir les pèlerinages</button>
             {!user && <button className="btn ghost" onClick={() => navigate("/connexion")}>Connexion</button>}
             {user?.role === "pelerin" && <button className="btn ghost" onClick={() => navigate("/pelerin/dashboard")}>Mon suivi</button>}
             {user && user.role !== "pelerin" && <button className="btn ghost" onClick={() => navigate(roleHome(user))}>Mon espace</button>}
           </div>
         </div>
-        <div className="react-welcome-mark" aria-hidden="true">✝</div>
+        <img className="react-welcome-photo" src={egliseUrl} alt="" aria-hidden="true" />
       </section>
       <div className="react-content">
         <Card className="react-current-event">
           <div>
             <span className="react-eyebrow">PÈLERINAGE À L’AFFICHE</span>
-            <h2>{activeCampaign ? `${item?.icon || "⛪"} ${activeCampaign.title}` : item ? `${item.icon} ${item.name}` : "Aucun pèlerinage ouvert"}</h2>
+            <h2>{activeCampaign ? activeCampaign.title : item ? item.name : "Aucun pèlerinage ouvert"}</h2>
             <p className="mu">{activeCampaign ? `${item?.place || "Popenguine"} · édition ${currentEd} · Inscriptions ouvertes` : item ? `${item.place} · édition ${currentEd}` : "L’administrateur doit d’abord ouvrir une campagne pour autoriser les inscriptions."}</p>
           </div>
           <button className="btn" onClick={() => navigate(user?.role === "pelerin" ? "/pelerin/inscription" : "/inscription")}>Préparer mon inscription</button>
         </Card>
         <div className="react-grid">
           {Object.values(PILGRIMAGES).map((pilgrimage) => (
-            <Card key={pilgrimage.code}>
-              <span className="react-event-icon">{pilgrimage.icon}</span>
+            <Card key={pilgrimage.code} className="react-pilgrimage-card">
+              <span className="react-event-code">{pilgrimage.prefix}</span>
               <h3>{pilgrimage.name}</h3>
               <p className="mu">{pilgrimage.place}</p>
               <button className="btn sec" onClick={() => navigate("/pelerinages")}>En savoir plus</button>
@@ -166,7 +168,7 @@ export function PilgrimagesPage() {
       <div className="react-grid">
         {Object.values(PILGRIMAGES).map((pilgrimage) => (
           <Card key={pilgrimage.code} className="react-event-card">
-            <span className="react-event-icon">{pilgrimage.icon}</span>
+            <span className="react-event-code">{pilgrimage.prefix}</span>
             <h2>{pilgrimage.name}</h2>
             <p><b>Lieu :</b> {pilgrimage.place}</p>
             <p className="mu">Une démarche de foi, de rencontre et de partage, organisée avec les communautés de la région.</p>
@@ -203,10 +205,48 @@ export function AuthPage() {
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [recoveryPassword, setRecoveryPassword] = useState("");
   const [recoveryConfirmation, setRecoveryConfirmation] = useState("");
+  const [approvalModal, setApprovalModal] = useState<{ email: string; cebName: string } | null>(null);
+  const [respStatusHint, setRespStatusHint] = useState<"pending" | "rejected" | null>(null);
 
   useEffect(() => {
     if (user && !passwordRecoveryMode) navigate(loginDestination(location.state, user), { replace: true });
   }, [location.state, navigate, passwordRecoveryMode, user]);
+
+  useEffect(() => {
+    setRespStatusHint(null);
+    const trimmed = email.trim().toLowerCase();
+    if (tab !== "login" || !supabaseClient || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      void supabaseClient!.rpc("check_responsable_approval_status", { p_email: trimmed }).then(({ data, error }) => {
+        if (!active || error || !data || typeof data !== "object") return;
+        const result = data as { status?: string; ceb_name?: string };
+        if (result.status === "approved") {
+          const seenKey = `pop_resp_approved_${trimmed}`;
+          let alreadySeen = false;
+          try { alreadySeen = sessionStorage.getItem(seenKey) === "1"; } catch { /* ignore */ }
+          if (!alreadySeen) {
+            setApprovalModal({ email: trimmed, cebName: result.ceb_name || "" });
+          }
+        } else if (result.status === "pending") {
+          setRespStatusHint("pending");
+        } else if (result.status === "rejected") {
+          setRespStatusHint("rejected");
+        }
+      });
+    }, 450);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [email, tab]);
+
+  function closeApprovalModal() {
+    if (approvalModal) {
+      try { sessionStorage.setItem(`pop_resp_approved_${approvalModal.email}`, "1"); } catch { /* ignore */ }
+    }
+    setApprovalModal(null);
+  }
 
   async function submitLogin(event: FormEvent) {
     event.preventDefault();
@@ -344,7 +384,21 @@ export function AuthPage() {
       <div className="react-auth-intro">
         <span className="react-eyebrow">VOTRE ESPACE PERSONNEL</span>
         <h1>Bienvenue sur Pèlerinages Digital</h1>
-        <p>Connectez-vous pour retrouver votre dossier ou créer un compte pèlerin.</p>
+        <p>Connectez-vous pour retrouver votre dossier ou créez un compte selon votre rôle dans l’organisation du pèlerinage.</p>
+        <div className="react-auth-points">
+          <div className="react-auth-point">
+            <b>Pèlerin</b>
+            <span>Inscription en ligne, déclaration Wave ou Orange Money et suivi de dossier.</span>
+          </div>
+          <div className="react-auth-point">
+            <b>Responsable de CEB</b>
+            <span>Vérification des paiements, validation des pèlerins et export des listes de votre CEB.</span>
+          </div>
+          <div className="react-auth-point">
+            <b>Administration diocésaine</b>
+            <span>Ouverture des campagnes, supervision des CEB et pilotage global.</span>
+          </div>
+        </div>
       </div>
       <Card className="react-auth-card">
         <div className="react-tabs">
@@ -360,6 +414,12 @@ export function AuthPage() {
             <button type="button" className="btn google react-full" onClick={() => void google("login")} disabled={busy}>Continuer avec Google</button>
             <div className="react-divider"><span>ou avec e-mail</span></div>
             <label>Adresse e-mail<input type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} /></label>
+            {respStatusHint === "pending" && (
+              <div className="react-notice info">Votre demande de compte Responsable de CEB est en attente de validation par l’administrateur.</div>
+            )}
+            {respStatusHint === "rejected" && (
+              <div className="react-notice error">Votre demande de compte Responsable de CEB a été refusée par l’administrateur.</div>
+            )}
             <label>Mot de passe<input type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
             <button className="btn react-full" disabled={busy}>{busy ? "Connexion…" : "Se connecter"}</button>
             <button type="button" className="react-text-button" disabled={busy} onClick={() => void sendPasswordReset()}>Mot de passe oublié ?</button>
@@ -368,13 +428,13 @@ export function AuthPage() {
           <form onSubmit={submitSignup} className="react-form">
             <h2>Créer un compte</h2>
             <div className="react-choice-grid">
-              <button type="button" className={accountType === "pelerin" ? "selected" : ""} onClick={() => setAccountType("pelerin")}>🕊️ <b>Compte pèlerin</b><small>Inscription et suivi</small></button>
-              <button type="button" className={accountType === "responsable_ceb" ? "selected" : ""} onClick={() => setAccountType("responsable_ceb")}>🔑 <b>Responsable de CEB</b><small>Validation & gestion CEB</small></button>
-              <button type="button" className={accountType === "admin" ? "selected" : ""} onClick={() => setAccountType("admin")}>🛡️ <b>Administrateur</b><small>Accès protégé</small></button>
+              <button type="button" className={accountType === "pelerin" ? "selected" : ""} onClick={() => setAccountType("pelerin")}><b>Compte pèlerin</b><small>Inscription et suivi</small></button>
+              <button type="button" className={accountType === "responsable_ceb" ? "selected" : ""} onClick={() => setAccountType("responsable_ceb")}><b>Responsable de CEB</b><small>Validation & gestion CEB</small></button>
+              <button type="button" className={accountType === "admin" ? "selected" : ""} onClick={() => setAccountType("admin")}><b>Administrateur</b><small>Accès protégé</small></button>
             </div>
             {accountType === "responsable_ceb" && (
               <div className="react-notice info">
-                Votre compte sera créé avec le statut <b>« En attente de validation »</b>. L’administrateur vérifiera votre demande et vous transmettra une clé d’accès unique.
+                Votre compte sera créé avec le statut <b>« En attente de validation »</b>. L’administrateur vérifiera votre demande et activera directement votre accès.
               </div>
             )}
             {accountType === "admin" && (
@@ -417,6 +477,12 @@ export function AuthPage() {
                   <label>Nom<input autoComplete="family-name" required value={nom} onChange={(event) => setNom(event.target.value)} /></label>
                 </div>
                 <label>Adresse e-mail<input type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} /></label>
+            {respStatusHint === "pending" && (
+              <div className="react-notice info">Votre demande de compte Responsable de CEB est en attente de validation par l’administrateur.</div>
+            )}
+            {respStatusHint === "rejected" && (
+              <div className="react-notice error">Votre demande de compte Responsable de CEB a été refusée par l’administrateur.</div>
+            )}
                 <label>Téléphone<input type="tel" autoComplete="tel" required value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="77 123 45 67" /></label>
                 <label>Mot de passe<input type="password" autoComplete="new-password" minLength={8} required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
                 <label>Confirmer le mot de passe<input type="password" autoComplete="new-password" required value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} /></label>
@@ -426,6 +492,22 @@ export function AuthPage() {
           </form>
         )}
       </Card>
+      {approvalModal && (
+        <div className="react-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="resp-approved-title">
+          <div className="react-modal">
+            <span className="react-eyebrow">VALIDATION ACCEPTÉE</span>
+            <h2 id="resp-approved-title">Compte Responsable de CEB approuvé</h2>
+            <p>
+              Votre demande de compte Responsable de CEB
+              {approvalModal.cebName ? <> pour la communauté <b>{approvalModal.cebName}</b></> : null} a été approuvée par l’administrateur.
+            </p>
+            <p className="mu">Vous pouvez maintenant vous connecter avec votre adresse e-mail et votre mot de passe.</p>
+            <button type="button" className="btn react-full" onClick={closeApprovalModal}>
+              Se connecter avec mes identifiants
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -950,7 +1032,7 @@ export function MySpacePage() {
     setNotice(null);
     try {
       const count = await syncMyRecords();
-      setNotice({ kind: "ok", text: `${count} inscription(s) personnelle(s) chargée(s) depuis Supabase.` });
+      setNotice({ kind: "ok", text: `${count} inscription(s) personnelle(s) actualisée(s).` });
     } catch (error) {
       setNotice({ kind: "error", text: error instanceof Error ? error.message : "Impossible de charger vos inscriptions." });
     } finally {
@@ -1177,7 +1259,7 @@ export function ProfilePage() {
     setNotice(null);
     try {
       await updateMyProfile({ prenom, nom, phone });
-      setNotice({ kind: "ok", text: "Votre profil a été mis à jour dans Supabase." });
+      setNotice({ kind: "ok", text: "Votre profil a été mis à jour." });
     } catch (error) {
       setNotice({ kind: "error", text: error instanceof Error ? error.message : "La mise à jour du profil a échoué." });
     } finally {
@@ -2252,21 +2334,32 @@ export function AdminAuditPage() {
 
   return (
     <div className="react-page react-content">
-      <PageTitle eyebrow="ADMINISTRATION" title="Journal d’audit" detail="Historique récent des modifications enregistrées dans Supabase." />
+      <PageTitle eyebrow="ADMINISTRATION" title="Journal d’audit" detail="Historique des actions importantes effectuées sur la plateforme." />
       <NoticeBox notice={notice} />
       <Card>
         <h2>Événements récents ({events.length})</h2>
         {loading && <p className="mu">Chargement du journal…</p>}
-        {events.map((event) => (
-          <details className="react-audit-event" key={event.id}>
-            <summary>
-              <span><b>{event.action}</b> · {event.entity_type} #{event.entity_id}</span>
-              <time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString("fr-FR")}</time>
-            </summary>
-            <p className="mu">Acteur : {event.actor_id || "Système"}</p>
-            {Boolean(event.before_data || event.after_data) && <pre>{JSON.stringify({ avant: event.before_data, après: event.after_data }, null, 2)}</pre>}
-          </details>
-        ))}
+        {events.map((event) => {
+          const data = (event.after_data && typeof event.after_data === "object"
+            ? event.after_data
+            : null) as Record<string, unknown> | null;
+          const summaryParts: string[] = [];
+          if (data?.email) summaryParts.push(`E-mail : ${String(data.email)}`);
+          if (data?.title) summaryParts.push(`Campagne : ${String(data.title)}`);
+          if (data?.statut) summaryParts.push(`Statut : ${String(data.statut)}`);
+          if (data?.role) summaryParts.push(`Rôle : ${String(data.role)}`);
+          if (data?.nom) summaryParts.push(`Nom : ${String(data.nom)}`);
+          if (data?.reason) summaryParts.push(`Motif : ${String(data.reason)}`);
+          return (
+            <div className="react-admin-row" key={event.id} style={{ flexWrap: "wrap", gap: "0.5rem" }}>
+              <div>
+                <b>{formatAuditTitle(event.action, event.entity_type, event.entity_id)}</b>
+                {summaryParts.length > 0 && <p className="mu">{summaryParts.join(" · ")}</p>}
+              </div>
+              <time className="mu" dateTime={event.created_at}>{new Date(event.created_at).toLocaleString("fr-FR")}</time>
+            </div>
+          );
+        })}
         {!loading && !events.length && !notice && <p className="mu">Aucun événement enregistré.</p>}
       </Card>
     </div>
