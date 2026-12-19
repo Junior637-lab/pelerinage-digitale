@@ -30,7 +30,7 @@ const copyLegacyAssets: Plugin = {
 
 export default defineConfig({
   root: appRoot,
-  base: "./",
+  base: "/",
   publicDir: false,
   plugins: [react(), copyLegacyAssets],
   build: {
