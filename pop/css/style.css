@@ -25,8 +25,8 @@
   --gold:var(--pelg);
   --c1:var(--pel1);
   --statue:url(../assets/vierge.jpg);
-  --ov1:rgba(238,244,251,.62);
-  --ov2:rgba(238,244,251,.90);
+  --ov1:rgba(238,244,251,.50);
+  --ov2:rgba(238,244,251,.82);
   box-sizing:border-box;
   padding-top:env(safe-area-inset-top,0px);
   padding-bottom:env(safe-area-inset-bottom,0px);
@@ -49,8 +49,8 @@
     --c3:#4aa3df;
     --c4:#b5d3f5;
     --gold:#f0c850;
-    --ov1:rgba(10,20,36,.70);
-    --ov2:rgba(10,20,36,.93);
+    --ov1:rgba(10,20,36,.55);
+    --ov2:rgba(10,20,36,.82);
   }
 }
 :root[data-theme="dark"] {
@@ -70,8 +70,8 @@
   --c3:#4aa3df;
   --c4:#b5d3f5;
   --gold:#f0c850;
-  --ov1:rgba(10,20,36,.70);
-  --ov2:rgba(10,20,36,.93);
+  --ov1:rgba(10,20,36,.55);
+  --ov2:rgba(10,20,36,.82);
 }
 * { box-sizing:border-box; }
 [hidden] { display:none!important; }
@@ -89,7 +89,7 @@ body::before {
   position:fixed;
   inset:0;
   z-index:-1;
-  background:linear-gradient(180deg,var(--ov1) 0%,var(--ov2) 100%),var(--statue) center top/cover no-repeat;
+  background:linear-gradient(180deg,var(--ov1) 0%,var(--ov2) 100%),var(--statue) center 25%/cover no-repeat;
 }
 
 /* Shell & Navigation */
