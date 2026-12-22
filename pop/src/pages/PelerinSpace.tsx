@@ -54,6 +54,7 @@ export function PelerinDashboardPage() {
   const [payRef, setPayRef] = useState("");
   const [payPayer, setPayPayer] = useState("");
   const [notice, setNotice] = useState<{ kind: "ok" | "error" | "info"; text: string } | null>(null);
+  const [payErrors, setPayErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (user) {
@@ -78,11 +79,16 @@ export function PelerinDashboardPage() {
     ? activeCampaign.tar_badge + activeCampaign.tar_transport + activeCampaign.tar_hebergement + activeCampaign.tar_repas
     : 0;
 
-  async function submitPaymentDeclaration(e: FormEvent, record: PilgrimRecord) {
+    async function submitPaymentDeclaration(e: FormEvent, record: PilgrimRecord) {
     e.preventDefault();
     if (!supabaseClient) return;
-    setBusy(true);
     setNotice(null);
+    const nextErrors: Record<string, string> = {};
+    if (payRef.trim().length < 6) nextErrors.payRef = "La r?f?rence de transaction doit contenir au moins 6 caract?res.";
+    if (payPayer.trim() && !isValidSenegalPhone(payPayer)) nextErrors.payPayer = "Saisissez un num?ro de t?l?phone s?n?galais valide.";
+    setPayErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) return;
+    setBusy(true);
     try {
       const slot = meta.pn.find((p) => p.op === payMode && isValidSenegalPhone(p.num) && !p.manual);
       const amount = campaignTotal > 0 ? campaignTotal : (record.dpay?.amount || 5000);
@@ -99,9 +105,14 @@ export function PelerinDashboardPage() {
       await syncMyRecords();
       setPayOpenCode(null);
       setPayRef("");
-      setNotice({ kind: "ok", text: "Votre paiement Wave / Orange Money a été déclaré. Votre responsable de CEB le vérifiera après réception." });
+      setPayErrors({});
+      setNotice({ kind: "ok", text: "Votre paiement Wave / Orange Money a ?t? d?clar?. Votre responsable de CEB le v?rifiera apr?s r?ception." });
     } catch (err) {
-      setNotice({ kind: "error", text: err instanceof Error ? err.message : "Déclaration de paiement impossible." });
+      const message = err instanceof Error ? err.message : "D?claration de paiement impossible.";
+      const lower = message.toLowerCase();
+      if (lower.includes("r?f?rence") || lower.includes("reference")) setPayErrors({ payRef: message });
+      else if (lower.includes("num?ro") || lower.includes("numero") || lower.includes("t?l?phone")) setPayErrors({ payPayer: message });
+      else setNotice({ kind: "error", text: message });
     } finally {
       setBusy(false);
     }
@@ -229,22 +240,24 @@ export function PelerinDashboardPage() {
                     )}
                   </div>
                   {needsPayment && payOpenCode === r.code && r.statut !== "annule" && r.statut !== "refuse" && (
-                    <form className="react-form" style={{ width: "100%", marginTop: "0.25rem" }} onSubmit={(e) => void submitPaymentDeclaration(e, r)}>
+                    <form className="react-form" style={{ width: "100%", marginTop: "0.25rem" }} onSubmit={(e) => void submitPaymentDeclaration(e, r)} noValidate>
                       <div className="react-form-row">
-                        <label>Opérateur *
+                        <label>Op?rateur *
                           <select value={payMode} onChange={(e) => setPayMode(e.target.value as "wave" | "orange_money")}>
                             <option value="wave">Wave</option>
                             <option value="orange_money">Orange Money</option>
                           </select>
                         </label>
-                        <label>Référence de transaction *
-                          <input required minLength={6} maxLength={40} value={payRef} onChange={(e) => setPayRef(e.target.value)} placeholder="Ex : TXN-123456" />
+                        <label>R?f?rence de transaction *
+                          <input required minLength={6} maxLength={40} value={payRef} aria-invalid={Boolean(payErrors.payRef)} aria-describedby={payErrors.payRef ? `pay-ref-error-${r.code}` : undefined} onChange={(e) => { setPayRef(e.target.value); setPayErrors((c) => ({ ...c, payRef: "" })); }} placeholder="Ex : TXN-123456" />
                         </label>
                       </div>
-                      <label>Numéro du payeur
-                        <input value={payPayer} onChange={(e) => setPayPayer(e.target.value)} placeholder="77 000 00 00" />
+                      {payErrors.payRef && <p id={`pay-ref-error-${r.code}`} className="react-field-error" role="alert">{payErrors.payRef}</p>}
+                      <label>Num?ro du payeur
+                        <input value={payPayer} aria-invalid={Boolean(payErrors.payPayer)} aria-describedby={payErrors.payPayer ? `pay-payer-error-${r.code}` : "pay-payer-hint"} onChange={(e) => { setPayPayer(e.target.value); setPayErrors((c) => ({ ...c, payPayer: "" })); }} placeholder="77 000 00 00" />
                       </label>
-                      <button className="btn sm" disabled={busy}>{busy ? "Envoi…" : "Envoyer la déclaration"}</button>
+                      {payErrors.payPayer ? <p id={`pay-payer-error-${r.code}`} className="react-field-error" role="alert">{payErrors.payPayer}</p> : <p id="pay-payer-hint" className="react-field-hint">Laissez vide pour utiliser le num?ro du dossier.</p>}
+                      <button className="btn sm" disabled={busy}>{busy ? "Envoi?" : "Envoyer la d?claration"}</button>
                     </form>
                   )}
                 </div>
@@ -264,20 +277,28 @@ export function PelerinProfilePage() {
   const [phone, setPhone] = useState(user?.phone || "");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setNotice(null);
-    if (!isValidSenegalPhone(phone)) {
-      setNotice({ kind: "error", text: "Saisissez un numéro de téléphone sénégalais valide." });
-      return;
-    }
+    const nextErrors: Record<string, string> = {};
+    if (!prenom.trim()) nextErrors.prenom = "Le pr?nom est obligatoire.";
+    if (!nom.trim()) nextErrors.nom = "Le nom est obligatoire.";
+    if (!isValidSenegalPhone(phone)) nextErrors.phone = "Saisissez un num?ro de t?l?phone s?n?galais valide (ex : 77 123 45 67).";
+    setFieldErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) return;
     setBusy(true);
     try {
       await updateMyProfile({ prenom, nom, phone: normalizePhone(phone) });
-      setNotice({ kind: "ok", text: "Vos informations personnelles ont été mises à jour." });
+      setNotice({ kind: "ok", text: "Vos informations personnelles ont ?t? mises ? jour." });
     } catch (err) {
-      setNotice({ kind: "error", text: err instanceof Error ? err.message : "Mise à jour impossible." });
+      const message = err instanceof Error ? err.message : "Mise ? jour impossible.";
+      if (message.toLowerCase().includes("t?l?phone") || message.toLowerCase().includes("telephone")) {
+        setFieldErrors({ phone: message });
+      } else {
+        setNotice({ kind: "error", text: message });
+      }
     } finally {
       setBusy(false);
     }
@@ -286,22 +307,31 @@ export function PelerinProfilePage() {
   return (
     <div className="react-page react-content">
       <div className="react-page-title">
-        <span className="react-eyebrow">ESPACE PÈLERIN</span>
+        <span className="react-eyebrow">ESPACE P?LERIN</span>
         <h1>Mon profil personnel</h1>
-        <p className="mu">Seules vos informations personnelles peuvent être modifiées. Votre rôle et vos accès sont protégés.</p>
+        <p className="mu">Seules vos informations personnelles peuvent ?tre modifi?es. Votre r?le et vos acc?s sont prot?g?s.</p>
       </div>
       <section className="react-card react-narrow-card">
         {notice && <div className={`react-notice ${notice.kind}`}>{notice.text}</div>}
-        <form className="react-form" onSubmit={(e) => void submit(e)}>
+        <form className="react-form" onSubmit={(e) => void submit(e)} noValidate>
           <label>E-mail<input disabled value={user?.email || ""} /></label>
           <div className="react-form-row">
-            <label>Prénom *<input required value={prenom} onChange={(e) => setPrenom(e.target.value)} /></label>
-            <label>Nom *<input required value={nom} onChange={(e) => setNom(e.target.value)} /></label>
+            <label>Pr?nom *
+              <input required value={prenom} aria-invalid={Boolean(fieldErrors.prenom)} aria-describedby={fieldErrors.prenom ? "profile-prenom-error" : undefined} onChange={(e) => { setPrenom(e.target.value); setFieldErrors((c) => ({ ...c, prenom: "" })); }} />
+            </label>
+            <label>Nom *
+              <input required value={nom} aria-invalid={Boolean(fieldErrors.nom)} aria-describedby={fieldErrors.nom ? "profile-nom-error" : undefined} onChange={(e) => { setNom(e.target.value); setFieldErrors((c) => ({ ...c, nom: "" })); }} />
+            </label>
           </div>
-          <label>Téléphone *<input required value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="77 123 45 67" /></label>
+          {fieldErrors.prenom && <p id="profile-prenom-error" className="react-field-error" role="alert">{fieldErrors.prenom}</p>}
+          {fieldErrors.nom && <p id="profile-nom-error" className="react-field-error" role="alert">{fieldErrors.nom}</p>}
+          <label>T?l?phone *
+            <input required value={phone} aria-invalid={Boolean(fieldErrors.phone)} aria-describedby={fieldErrors.phone ? "profile-phone-error" : "profile-phone-hint"} onChange={(e) => { setPhone(e.target.value); setFieldErrors((c) => ({ ...c, phone: "" })); }} placeholder="77 123 45 67" />
+          </label>
+          {fieldErrors.phone ? <p id="profile-phone-error" className="react-field-error" role="alert">{fieldErrors.phone}</p> : <p id="profile-phone-hint" className="react-field-hint">Format s?n?galais, ex. 77 123 45 67.</p>}
           <div style={{ display: "flex", gap: "0.75rem" }}>
-            <button className="btn" disabled={busy}>{busy ? "Enregistrement…" : "Enregistrer"}</button>
-            <Link className="btn sec" to="/">Retour à l’accueil</Link>
+            <button className="btn" disabled={busy}>{busy ? "Enregistrement?" : "Enregistrer"}</button>
+            <Link className="btn sec" to="/">Retour ? l'accueil</Link>
           </div>
         </form>
       </section>
@@ -330,6 +360,8 @@ export function PelerinRegistrationPage() {
   const [payPayer, setPayPayer] = useState(user?.phone || "");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ kind: "ok" | "error" | "info"; text: string } | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const clearFieldError = (name: string) => setFieldErrors((c) => { if (!c[name]) return c; const n = { ...c }; delete n[name]; return n; });
 
   useEffect(() => {
     if (!parishId || !supabaseClient) {
@@ -391,8 +423,9 @@ export function PelerinRegistrationPage() {
     try {
       const dataUrl = await compressBadgePhoto(file);
       setPhoto(dataUrl);
+      clearFieldError("photo");
     } catch (err) {
-      setNotice({ kind: "error", text: err instanceof Error ? err.message : "Photo invalide." });
+      setFieldErrors((c) => ({ ...c, photo: err instanceof Error ? err.message : "Photo invalide." }));
     }
   }
 
@@ -465,35 +498,41 @@ export function PelerinRegistrationPage() {
 
       <section className="react-card">
         {notice && <div className={`react-notice ${notice.kind}`}>{notice.text}</div>}
-        <form className="react-form" onSubmit={(e) => void submit(e)}>
+        <form className="react-form" onSubmit={(e) => void submit(e)} noValidate>
           <div className="react-form-row">
             <label>Paroisse *
-              <select required value={parishId} onChange={(e) => { setParishId(e.target.value); setCebId(""); }}>
+              <select required value={parishId} aria-invalid={Boolean(fieldErrors.parishId)} aria-describedby={fieldErrors.parishId ? "reg-parish-error" : undefined} onChange={(e) => { setParishId(e.target.value); setCebId(""); clearFieldError("parishId"); clearFieldError("cebId"); }}>
                 <option value="">Choisir une paroisse</option>
-                {PARISHES.map((p) => <option key={p.id} value={p.id}>{p.name} — {p.locality}</option>)}
+                {PARISHES.map((p) => <option key={p.id} value={p.id}>{p.name} ? {p.locality}</option>)}
               </select>
             </label>
-            <label>CEB (Communauté) *
-              <select required value={cebId} onChange={(e) => setCebId(e.target.value)} disabled={!parishId}>
+            <label>CEB (Communaut?) *
+              <select required value={cebId} aria-invalid={Boolean(fieldErrors.cebId)} aria-describedby={fieldErrors.cebId ? "reg-ceb-error" : undefined} onChange={(e) => { setCebId(e.target.value); clearFieldError("cebId"); }} disabled={!parishId}>
                 <option value="">Choisir votre CEB</option>
                 {cebs.map((c) => <option key={c.id} value={c.id}>{c.nom}</option>)}
               </select>
             </label>
           </div>
+          {fieldErrors.parishId && <p id="reg-parish-error" className="react-field-error" role="alert">{fieldErrors.parishId}</p>}
+          {fieldErrors.cebId && <p id="reg-ceb-error" className="react-field-error" role="alert">{fieldErrors.cebId}</p>}
           <div className="react-form-row">
-            <label>Prénom *<input required value={prenom} onChange={(e) => setPrenom(e.target.value)} /></label>
-            <label>Nom *<input required value={nom} onChange={(e) => setNom(e.target.value)} /></label>
+            <label>Pr?nom *<input required value={prenom} aria-invalid={Boolean(fieldErrors.prenom)} aria-describedby={fieldErrors.prenom ? "reg-prenom-error" : undefined} onChange={(e) => { setPrenom(e.target.value); clearFieldError("prenom"); }} /></label>
+            <label>Nom *<input required value={nom} aria-invalid={Boolean(fieldErrors.nom)} aria-describedby={fieldErrors.nom ? "reg-nom-error" : undefined} onChange={(e) => { setNom(e.target.value); clearFieldError("nom"); }} /></label>
           </div>
+          {fieldErrors.prenom && <p id="reg-prenom-error" className="react-field-error" role="alert">{fieldErrors.prenom}</p>}
+          {fieldErrors.nom && <p id="reg-nom-error" className="react-field-error" role="alert">{fieldErrors.nom}</p>}
           <div className="react-form-row">
-            <label>Date de naissance *<input type="date" required value={dob} onChange={(e) => setDob(e.target.value)} /></label>
+            <label>Date de naissance *<input type="date" required value={dob} aria-invalid={Boolean(fieldErrors.dob)} aria-describedby={fieldErrors.dob ? "reg-dob-error" : undefined} onChange={(e) => { setDob(e.target.value); clearFieldError("dob"); }} /></label>
             <label>Sexe *
               <select value={sexe} onChange={(e) => setSexe(e.target.value as "M" | "F")}>
                 <option value="M">Masculin</option>
-                <option value="F">Féminin</option>
+                <option value="F">F?minin</option>
               </select>
             </label>
-            <label>Téléphone *<input required value={tel} onChange={(e) => setTel(e.target.value)} /></label>
+            <label>T?l?phone *<input required value={tel} aria-invalid={Boolean(fieldErrors.tel)} aria-describedby={fieldErrors.tel ? "reg-tel-error" : undefined} onChange={(e) => { setTel(e.target.value); clearFieldError("tel"); }} placeholder="77 123 45 67" /></label>
           </div>
+          {fieldErrors.dob && <p id="reg-dob-error" className="react-field-error" role="alert">{fieldErrors.dob}</p>}
+          {fieldErrors.tel && <p id="reg-tel-error" className="react-field-error" role="alert">{fieldErrors.tel}</p>}
           <div className="react-form-row">
             <label>Transport *
               <select value={transport} onChange={(e) => setTransport(e.target.value as "bus" | "bateau")}>
@@ -501,25 +540,26 @@ export function PelerinRegistrationPage() {
                 <option value="bateau">Bateau</option>
               </select>
             </label>
-            <label>Pièce d’identité
+            <label>Pi?ce d'identit?
               <select value={piece} onChange={(e) => setPiece(e.target.value)}>
                 <option value="CNI">CNI</option>
                 <option value="Passeport">Passeport</option>
                 <option value="Extrait">Extrait de naissance</option>
               </select>
             </label>
-            <label>Numéro de pièce<input value={pieceNumber} onChange={(e) => setPieceNumber(e.target.value)} /></label>
+            <label>Num?ro de pi?ce<input value={pieceNumber} onChange={(e) => setPieceNumber(e.target.value)} /></label>
           </div>
           <div className="react-form-row">
-            <label>Contact d’urgence<input value={emergency} onChange={(e) => setEmergency(e.target.value)} placeholder="Nom complet" /></label>
-            <label>Téléphone d’urgence<input value={emergencyPhone} onChange={(e) => setEmergencyPhone(e.target.value)} placeholder="77 000 00 00" /></label>
+            <label>Contact d'urgence<input value={emergency} onChange={(e) => setEmergency(e.target.value)} placeholder="Nom complet" /></label>
+            <label>T?l?phone d'urgence<input value={emergencyPhone} aria-invalid={Boolean(fieldErrors.emergencyPhone)} aria-describedby={fieldErrors.emergencyPhone ? "reg-emergency-phone-error" : undefined} onChange={(e) => { setEmergencyPhone(e.target.value); clearFieldError("emergencyPhone"); }} placeholder="77 000 00 00" /></label>
           </div>
+          {fieldErrors.emergencyPhone && <p id="reg-emergency-phone-error" className="react-field-error" role="alert">{fieldErrors.emergencyPhone}</p>}
 
           <div className="react-subsection">
             <h3>Photo pour le badge officiel *</h3>
-            <p className="mu">Choisissez une photo portrait claire. Elle sera imprimée sur votre badge de pèlerin.</p>
+            <p className="mu">Choisissez une photo portrait claire. Elle sera imprim?e sur votre badge de p?lerin.</p>
             <div style={{ display: "flex", gap: "1rem", alignItems: "center", flexWrap: "wrap" }}>
-              {photo && <img src={photo} alt="Aperçu du badge" className="react-photo-preview" style={{ marginTop: 0 }} />}
+              {photo && <img src={photo} alt="Aper?u du badge" className="react-photo-preview" style={{ marginTop: 0 }} />}
               <label className="btn sec react-file-button" style={{ width: "fit-content" }}>
                 {photo ? "Changer la photo" : "Choisir une photo"}
                 <input
@@ -532,12 +572,13 @@ export function PelerinRegistrationPage() {
                 />
               </label>
             </div>
+            {fieldErrors.photo && <p className="react-field-error" role="alert">{fieldErrors.photo}</p>}
           </div>
 
           <hr />
           <h3>Paiement Mobile Money (Wave ou Orange Money)</h3>
           {activePaymentSlot && (
-            <p className="mu">Envoyez <b>{formatMoney(totalAmount)}</b> au numéro {payMode === "wave" ? "Wave" : "Orange Money"} : <b>{formatPhone(activePaymentSlot.num)}</b> ({activePaymentSlot.label || "Trésorerie"}).</p>
+            <p className="mu">Envoyez <b>{formatMoney(totalAmount)}</b> au num?ro {payMode === "wave" ? "Wave" : "Orange Money"} : <b>{formatPhone(activePaymentSlot.num)}</b> ({activePaymentSlot.label || "Tr?sorerie"}).</p>
           )}
           <div className="react-form-row">
             <label>Moyen de paiement *
@@ -546,16 +587,17 @@ export function PelerinRegistrationPage() {
                 <option value="orange_money">Orange Money</option>
               </select>
             </label>
-            <label>Référence de transaction *
-              <input required minLength={6} maxLength={40} value={payRef} onChange={(e) => setPayRef(e.target.value)} placeholder="Ex : TXN-987654" />
+            <label>R?f?rence de transaction *
+              <input required minLength={6} maxLength={40} value={payRef} aria-invalid={Boolean(fieldErrors.payRef)} aria-describedby={fieldErrors.payRef ? "reg-payref-error" : undefined} onChange={(e) => { setPayRef(e.target.value); clearFieldError("payRef"); }} placeholder="Ex : TXN-987654" />
             </label>
-            <label>Numéro payeur
-              <input value={payPayer} onChange={(e) => setPayPayer(e.target.value)} placeholder="77 000 00 00" />
+            <label>Num?ro payeur
+              <input value={payPayer} aria-invalid={Boolean(fieldErrors.payPayer)} aria-describedby={fieldErrors.payPayer ? "reg-paypayer-error" : undefined} onChange={(e) => { setPayPayer(e.target.value); clearFieldError("payPayer"); }} placeholder="77 000 00 00" />
             </label>
           </div>
-          <button className="btn" disabled={busy}>{busy ? "Enregistrement…" : "Soumettre mon inscription"}</button>
+          {fieldErrors.payRef && <p id="reg-payref-error" className="react-field-error" role="alert">{fieldErrors.payRef}</p>}
+          {fieldErrors.payPayer && <p id="reg-paypayer-error" className="react-field-error" role="alert">{fieldErrors.payPayer}</p>}
+          <button className="btn" disabled={busy}>{busy ? "Enregistrement?" : "Soumettre mon inscription"}</button>
         </form>
-      </section>
-    </div>
+      </section>    </div>
   );
 }

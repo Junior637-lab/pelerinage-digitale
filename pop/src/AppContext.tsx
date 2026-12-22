@@ -590,6 +590,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
       });
     }).data.subscription;
 
+    void supabaseClient.auth.getSession().then(({ data, error }) => {
+      if (!active || signupInProgressRef.current) return;
+      if (error) {
+        setUser(null);
+        setAuthMessage(authErrorMessage(error));
+        setAuthLoading(false);
+        return;
+      }
+      // activateSession handles both authenticated and anonymous states.
+      void activateSession(data.session);
+    });
+
     return () => {
       active = false;
       subscription.unsubscribe();
@@ -631,14 +643,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const startGoogle = useCallback(async (intent: "login" | "pelerin" | "admin" = "login") => {
-    if (!supabaseClient) throw new Error("Supabase n’est pas configuré.");
+    if (!supabaseClient) throw new Error("Supabase n'est pas configur?.");
     if (intent === "admin" || intent === "pelerin") {
       sessionStorage.setItem("pop_google_signup", intent);
     } else {
       sessionStorage.removeItem("pop_google_signup");
     }
     const configUrl = window.PELERINAGE_SUPABASE_CONFIG?.appUrl?.trim();
-    const redirectTo = configUrl || window.location.href.split("#")[0];
+    const redirectTo = configUrl || `${window.location.origin}${window.location.pathname}`;
     const { error } = await supabaseClient.auth.signInWithOAuth({
       provider: "google",
       options: {
@@ -647,7 +659,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         queryParams: { prompt: "select_account" },
       },
     });
-    if (error) throw error;
+    if (error) throw new Error(authErrorMessage(error));
   }, []);
 
   const signUpPilgrim = useCallback(async (values: {

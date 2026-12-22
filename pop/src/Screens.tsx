@@ -194,6 +194,7 @@ export function AuthPage() {
   const [respCustomCeb, setRespCustomCeb] = useState("");
   const [respMotif, setRespMotif] = useState("");
   const [formError, setFormError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [success, setSuccess] = useState("");
   const [busy, setBusy] = useState(false);
   const [email, setEmail] = useState("");
@@ -248,16 +249,36 @@ export function AuthPage() {
     setApprovalModal(null);
   }
 
+  function clearFieldError(name: string) {
+    setFieldErrors((current) => {
+      if (!current[name]) return current;
+      const next = { ...current };
+      delete next[name];
+      return next;
+    });
+  }
+
   async function submitLogin(event: FormEvent) {
     event.preventDefault();
-    setBusy(true);
+    const nextErrors: Record<string, string> = {};
+    if (!email.trim()) nextErrors.loginEmail = "Saisissez votre adresse e-mail.";
+    if (!password) nextErrors.loginPassword = "Saisissez votre mot de passe.";
+    setFieldErrors(nextErrors);
     setFormError("");
     setAuthMessage("");
+    if (Object.keys(nextErrors).length > 0) return;
+    setBusy(true);
     try {
       const account = await signIn(email, password);
       navigate(loginDestination(location.state, account), { replace: true });
     } catch (error) {
-      setFormError(error instanceof Error ? error.message : "Connexion impossible.");
+      const message = error instanceof Error ? error.message : "Connexion impossible.";
+      const lowered = message.toLowerCase();
+      if (lowered.includes("mot de passe") || lowered.includes("identifiants") || lowered.includes("e-mail ou mot de passe")) {
+        setFieldErrors({ loginPassword: message });
+      } else {
+        setFormError(message);
+      }
     } finally {
       setBusy(false);
     }
@@ -267,20 +288,21 @@ export function AuthPage() {
     event.preventDefault();
     setFormError("");
     setSuccess("");
-    if (password.length < 8) {
-      setFormError("Le mot de passe doit contenir au moins 8 caractères.");
-      return;
+    const nextErrors: Record<string, string> = {};
+    if (!prenom.trim()) nextErrors.prenom = "Le pr?nom est obligatoire.";
+    if (!nom.trim()) nextErrors.nom = "Le nom est obligatoire.";
+    if (!email.trim()) nextErrors.signupEmail = "L'adresse e-mail est obligatoire.";
+    if (!isValidSenegalPhone(phone)) nextErrors.phone = "Saisissez un num?ro de t?l?phone s?n?galais valide (ex : 77 123 45 67).";
+    if (password.length < 8) nextErrors.password = "Le mot de passe doit contenir au moins 8 caract?res.";
+    if (password !== confirmPassword) nextErrors.confirmPassword = "Les mots de passe ne correspondent pas.";
+    if (accountType === "responsable_ceb") {
+      if (!respParishId) nextErrors.respParishId = "Choisissez la paroisse de votre CEB.";
+      if (!respCustomCeb.trim()) nextErrors.respCustomCeb = "Indiquez le nom de votre CEB.";
     }
-    if (password !== confirmPassword) {
-      setFormError("Les mots de passe ne correspondent pas.");
-      return;
-    }
-    if (!isValidSenegalPhone(phone)) {
-      setFormError("Saisissez un numéro de téléphone sénégalais valide.");
-      return;
-    }
-    if (!acceptedTerms) {
-      setFormError("Vous devez accepter les conditions d’utilisation.");
+    if (!acceptedTerms) nextErrors.acceptedTerms = "Vous devez accepter les conditions d'utilisation.";
+    setFieldErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) {
+      setFormError("Veuillez corriger les champs indiqu?s.");
       return;
     }
     setBusy(true);
@@ -304,8 +326,14 @@ export function AuthPage() {
       setTab("login");
       setPassword("");
       setConfirmPassword("");
+      setFieldErrors({});
     } catch (error) {
-      setFormError(error instanceof Error ? error.message : "Création du compte impossible.");
+      const message = error instanceof Error ? error.message : "Cr?ation du compte impossible.";
+      setFormError(message);
+      const lowered = message.toLowerCase();
+      if (lowered.includes("e-mail") || lowered.includes("compte existe")) {
+        setFieldErrors((current) => ({ ...current, signupEmail: message }));
+      }
     } finally {
       setBusy(false);
     }
@@ -313,6 +341,7 @@ export function AuthPage() {
 
   async function google(intent: "login" | "pelerin" | "admin") {
     setFormError("");
+    setFieldErrors({});
     setBusy(true);
     try {
       const returnPath = requestedPath(location.state);
@@ -329,22 +358,20 @@ export function AuthPage() {
     event.preventDefault();
     setFormError("");
     setSuccess("");
-    if (recoveryPassword.length < 8) {
-      setFormError("Le mot de passe doit contenir au moins 8 caractères.");
-      return;
-    }
-    if (recoveryPassword !== recoveryConfirmation) {
-      setFormError("Les mots de passe ne correspondent pas.");
-      return;
-    }
+    const nextErrors: Record<string, string> = {};
+    if (recoveryPassword.length < 8) nextErrors.recoveryPassword = "Le mot de passe doit contenir au moins 8 caract?res.";
+    if (recoveryPassword !== recoveryConfirmation) nextErrors.recoveryConfirmation = "Les mots de passe ne correspondent pas.";
+    setFieldErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) return;
     setBusy(true);
     try {
       await updatePassword(recoveryPassword);
       setRecoveryPassword("");
       setRecoveryConfirmation("");
-      setSuccess("Mot de passe mis à jour. Vous pouvez vous connecter.");
+      setFieldErrors({});
+      setSuccess("Mot de passe mis ? jour. Vous pouvez vous connecter.");
     } catch (error) {
-      setFormError(error instanceof Error ? error.message : "La mise à jour du mot de passe a échoué.");
+      setFormError(error instanceof Error ? error.message : "La mise ? jour du mot de passe a ?chou?.");
     } finally {
       setBusy(false);
     }
@@ -353,12 +380,17 @@ export function AuthPage() {
   async function sendPasswordReset() {
     setFormError("");
     setSuccess("");
+    const nextErrors: Record<string, string> = {};
+    if (!email.trim()) nextErrors.loginEmail = "Saisissez votre adresse e-mail pour recevoir le lien.";
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) nextErrors.loginEmail = "Saisissez une adresse e-mail valide.";
+    setFieldErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) return;
     setBusy(true);
     try {
       await requestPasswordReset(email);
-      setSuccess("Si un compte correspond à cette adresse, un e-mail de réinitialisation vient d’être envoyé.");
+      setSuccess("Si un compte correspond ? cette adresse, un e-mail de r?initialisation vient d'?tre envoy?.");
     } catch (error) {
-      setFormError(error instanceof Error ? error.message : "L’envoi de l’e-mail de réinitialisation a échoué.");
+      setFormError(error instanceof Error ? error.message : "L'envoi de l'e-mail de r?initialisation a ?chou?.");
     } finally {
       setBusy(false);
     }
@@ -367,12 +399,18 @@ export function AuthPage() {
   if (passwordRecoveryMode) {
     return (
       <div className="react-page react-auth-layout">
-        <div className="react-auth-intro"><span className="react-eyebrow">SÉCURITÉ DU COMPTE</span><h1>Nouveau mot de passe</h1><p>Choisissez un nouveau mot de passe pour votre compte.</p></div>
+        <div className="react-auth-intro"><span className="react-eyebrow">S?CURIT? DU COMPTE</span><h1>Nouveau mot de passe</h1><p>Choisissez un nouveau mot de passe pour votre compte.</p></div>
         <Card className="react-auth-card"><NoticeBox notice={success ? { kind: "ok", text: success } : null} /><NoticeBox notice={formError ? { kind: "error", text: formError } : null} />
-          <form className="react-form" onSubmit={(event) => void submitPasswordReset(event)}>
-            <label>Nouveau mot de passe<input type="password" autoComplete="new-password" minLength={8} required value={recoveryPassword} onChange={(event) => setRecoveryPassword(event.target.value)} /></label>
-            <label>Confirmer le mot de passe<input type="password" autoComplete="new-password" required value={recoveryConfirmation} onChange={(event) => setRecoveryConfirmation(event.target.value)} /></label>
-            <button className="btn react-full" disabled={busy}>{busy ? "Mise à jour…" : "Enregistrer le mot de passe"}</button>
+          <form className="react-form" onSubmit={(event) => void submitPasswordReset(event)} noValidate>
+            <label>Nouveau mot de passe
+              <input type="password" autoComplete="new-password" minLength={8} required value={recoveryPassword} aria-invalid={Boolean(fieldErrors.recoveryPassword)} aria-describedby={fieldErrors.recoveryPassword ? "recovery-password-error" : undefined} onChange={(event) => { setRecoveryPassword(event.target.value); clearFieldError("recoveryPassword"); }} />
+            </label>
+            {fieldErrors.recoveryPassword && <p id="recovery-password-error" className="react-field-error" role="alert">{fieldErrors.recoveryPassword}</p>}
+            <label>Confirmer le mot de passe
+              <input type="password" autoComplete="new-password" required value={recoveryConfirmation} aria-invalid={Boolean(fieldErrors.recoveryConfirmation)} aria-describedby={fieldErrors.recoveryConfirmation ? "recovery-confirm-error" : undefined} onChange={(event) => { setRecoveryConfirmation(event.target.value); clearFieldError("recoveryConfirmation"); }} />
+            </label>
+            {fieldErrors.recoveryConfirmation && <p id="recovery-confirm-error" className="react-field-error" role="alert">{fieldErrors.recoveryConfirmation}</p>}
+            <button className="btn react-full" disabled={busy}>{busy ? "Mise ? jour?" : "Enregistrer le mot de passe"}</button>
           </form>
         </Card>
       </div>
@@ -383,123 +421,149 @@ export function AuthPage() {
     <div className="react-page react-auth-layout">
       <div className="react-auth-intro">
         <span className="react-eyebrow">VOTRE ESPACE PERSONNEL</span>
-        <h1>Bienvenue sur Pèlerinages Digital</h1>
-        <p>Connectez-vous pour retrouver votre dossier ou créez un compte selon votre rôle dans l’organisation du pèlerinage.</p>
+        <h1>Bienvenue sur P?lerinages Digital</h1>
+        <p>Connectez-vous pour retrouver votre dossier ou cr?ez un compte selon votre r?le dans l'organisation du p?lerinage.</p>
         <div className="react-auth-points">
           <div className="react-auth-point">
-            <b>Pèlerin</b>
-            <span>Inscription en ligne, déclaration Wave ou Orange Money et suivi de dossier.</span>
+            <b>P?lerin</b>
+            <span>Inscription en ligne, d?claration Wave ou Orange Money et suivi de dossier.</span>
           </div>
           <div className="react-auth-point">
             <b>Responsable de CEB</b>
-            <span>Vérification des paiements, validation des pèlerins et export des listes de votre CEB.</span>
+            <span>V?rification des paiements, validation des p?lerins et export des listes de votre CEB.</span>
           </div>
           <div className="react-auth-point">
-            <b>Administration diocésaine</b>
+            <b>Administration dioc?saine</b>
             <span>Ouverture des campagnes, supervision des CEB et pilotage global.</span>
           </div>
         </div>
       </div>
       <Card className="react-auth-card">
         <div className="react-tabs">
-          <button className={tab === "login" ? "active" : ""} onClick={() => { setTab("login"); setFormError(""); }}>Connexion</button>
-          <button className={tab === "signup" ? "active" : ""} onClick={() => { setTab("signup"); setFormError(""); }}>Créer un compte</button>
+          <button type="button" className={tab === "login" ? "active" : ""} onClick={() => { setTab("login"); setFormError(""); setFieldErrors({}); }}>Connexion</button>
+          <button type="button" className={tab === "signup" ? "active" : ""} onClick={() => { setTab("signup"); setFormError(""); setFieldErrors({}); }}>Cr?er un compte</button>
         </div>
         <NoticeBox notice={authMessage ? { kind: "error", text: authMessage } : null} />
         <NoticeBox notice={success ? { kind: "ok", text: success } : null} />
         <NoticeBox notice={formError ? { kind: "error", text: formError } : null} />
         {tab === "login" ? (
-          <form onSubmit={submitLogin} className="react-form">
+          <form onSubmit={(e) => void submitLogin(e)} className="react-form" noValidate>
             <h2>Connexion</h2>
-            <button type="button" className="btn google react-full" onClick={() => void google("login")} disabled={busy}>Continuer avec Google</button>
+            <button type="button" className="btn google react-full" onClick={() => void google("login")} disabled={busy}>
+              <GoogleIcon />
+              Continuer avec Google
+            </button>
             <div className="react-divider"><span>ou avec e-mail</span></div>
-            <label>Adresse e-mail<input type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} /></label>
+            <label>Adresse e-mail
+              <input type="email" autoComplete="email" required value={email} aria-invalid={Boolean(fieldErrors.loginEmail)} aria-describedby={fieldErrors.loginEmail ? "login-email-error" : undefined} onChange={(event) => { setEmail(event.target.value); clearFieldError("loginEmail"); }} />
+            </label>
+            {fieldErrors.loginEmail && <p id="login-email-error" className="react-field-error" role="alert">{fieldErrors.loginEmail}</p>}
             {respStatusHint === "pending" && (
-              <div className="react-notice info">Votre demande de compte Responsable de CEB est en attente de validation par l’administrateur.</div>
+              <div className="react-notice info">Votre demande de compte Responsable de CEB est en attente de validation par l'administrateur.</div>
             )}
             {respStatusHint === "rejected" && (
-              <div className="react-notice error">Votre demande de compte Responsable de CEB a été refusée par l’administrateur.</div>
+              <div className="react-notice error">Votre demande de compte Responsable de CEB a ?t? refus?e par l'administrateur.</div>
             )}
-            <label>Mot de passe<input type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
-            <button className="btn react-full" disabled={busy}>{busy ? "Connexion…" : "Se connecter"}</button>
-            <button type="button" className="react-text-button" disabled={busy} onClick={() => void sendPasswordReset()}>Mot de passe oublié ?</button>
+            <label>Mot de passe
+              <input type="password" autoComplete="current-password" required value={password} aria-invalid={Boolean(fieldErrors.loginPassword)} aria-describedby={fieldErrors.loginPassword ? "login-password-error" : undefined} onChange={(event) => { setPassword(event.target.value); clearFieldError("loginPassword"); }} />
+            </label>
+            {fieldErrors.loginPassword && <p id="login-password-error" className="react-field-error" role="alert">{fieldErrors.loginPassword}</p>}
+            <button className="btn react-full" disabled={busy}>{busy ? "Connexion?" : "Se connecter"}</button>
+            <button type="button" className="react-text-button" disabled={busy} onClick={() => void sendPasswordReset()}>Mot de passe oubli? ?</button>
           </form>
         ) : (
-          <form onSubmit={submitSignup} className="react-form">
-            <h2>Créer un compte</h2>
+          <form onSubmit={(e) => void submitSignup(e)} className="react-form" noValidate>
+            <h2>Cr?er un compte</h2>
             <div className="react-choice-grid">
-              <button type="button" className={accountType === "pelerin" ? "selected" : ""} onClick={() => setAccountType("pelerin")}><b>Compte pèlerin</b><small>Inscription et suivi</small></button>
-              <button type="button" className={accountType === "responsable_ceb" ? "selected" : ""} onClick={() => setAccountType("responsable_ceb")}><b>Responsable de CEB</b><small>Validation & gestion CEB</small></button>
-              <button type="button" className={accountType === "admin" ? "selected" : ""} onClick={() => setAccountType("admin")}><b>Administrateur</b><small>Accès protégé</small></button>
+              <button type="button" className={accountType === "pelerin" ? "selected" : ""} onClick={() => { setAccountType("pelerin"); setFieldErrors({}); }}><b>Compte p?lerin</b><small>Inscription et suivi</small></button>
+              <button type="button" className={accountType === "responsable_ceb" ? "selected" : ""} onClick={() => { setAccountType("responsable_ceb"); setFieldErrors({}); }}><b>Responsable de CEB</b><small>Validation & gestion CEB</small></button>
+              <button type="button" className={accountType === "admin" ? "selected" : ""} onClick={() => { setAccountType("admin"); setFieldErrors({}); }}><b>Administrateur</b><small>Acc?s prot?g?</small></button>
             </div>
             {accountType === "responsable_ceb" && (
               <div className="react-notice info">
-                Votre compte sera créé avec le statut <b>« En attente de validation »</b>. L’administrateur vérifiera votre demande et activera directement votre accès.
+                Votre compte sera cr?? avec le statut <b>? En attente de validation ?</b>. L'administrateur v?rifiera votre demande et activera directement votre acc?s.
               </div>
             )}
             {accountType === "admin" && (
               <div className="react-notice info">
-                Création simplifiée du compte <b>Administrateur</b> (strictement limitée à <b>3 administrateurs maximum</b> sur la plateforme).
+                Cr?ation simplifi?e du compte <b>Administrateur</b> (strictement limit?e ? <b>3 administrateurs maximum</b> sur la plateforme).
               </div>
             )}
-            <>
-                {accountType === "pelerin" && (
-                  <>
-                    <button type="button" className="btn google react-full" onClick={() => void google("pelerin")} disabled={busy}>Créer un compte pèlerin avec Google</button>
-                    <div className="react-divider"><span>ou avec e-mail</span></div>
-                  </>
-                )}
-                {accountType === "responsable_ceb" && (
-                  <>
-                    <div className="react-form-row">
-                      <label>Paroisse de la CEB *
-                        <select required value={respParishId} onChange={(e) => setRespParishId(e.target.value)}>
-                          <option value="">Choisir une paroisse</option>
-                          {PARISHES.map((p) => <option key={p.id} value={p.id}>{p.name} — {p.locality}</option>)}
-                        </select>
-                      </label>
-                      <label>Nom de votre CEB *
-                        <input
-                          required
-                          value={respCustomCeb}
-                          onChange={(e) => setRespCustomCeb(e.target.value)}
-                          placeholder="Saisissez votre CEB (ex : Saint Michel)"
-                        />
-                      </label>
-                    </div>
-                    <label>Fonction / Motif de la demande
-                      <input value={respMotif} onChange={(e) => setRespMotif(e.target.value)} placeholder="Ex : Responsable désigné de la CEB" />
-                    </label>
-                  </>
-                )}
-                <div className="react-form-row">
-                  <label>Prénom<input autoComplete="given-name" required value={prenom} onChange={(event) => setPrenom(event.target.value)} /></label>
-                  <label>Nom<input autoComplete="family-name" required value={nom} onChange={(event) => setNom(event.target.value)} /></label>
-                </div>
-                <label>Adresse e-mail<input type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} /></label>
-            {respStatusHint === "pending" && (
-              <div className="react-notice info">Votre demande de compte Responsable de CEB est en attente de validation par l’administrateur.</div>
-            )}
-            {respStatusHint === "rejected" && (
-              <div className="react-notice error">Votre demande de compte Responsable de CEB a été refusée par l’administrateur.</div>
-            )}
-                <label>Téléphone<input type="tel" autoComplete="tel" required value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="77 123 45 67" /></label>
-                <label>Mot de passe<input type="password" autoComplete="new-password" minLength={8} required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
-                <label>Confirmer le mot de passe<input type="password" autoComplete="new-password" required value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} /></label>
-                <label className="react-check"><input type="checkbox" checked={acceptedTerms} onChange={(event) => setAcceptedTerms(event.target.checked)} /> J’accepte les conditions d’utilisation et le traitement des données pour la gestion du pèlerinage.</label>
-                <button className="btn react-full" disabled={busy}>{busy ? "Création…" : accountType === "admin" ? "Créer mon compte administrateur" : accountType === "responsable_ceb" ? "Envoyer ma demande de compte responsable" : "Créer mon compte pèlerin"}</button>
+            {accountType === "pelerin" && (
+              <>
+                <button type="button" className="btn google react-full" onClick={() => void google("pelerin")} disabled={busy}>
+                  <GoogleIcon />
+                  Cr?er un compte p?lerin avec Google
+                </button>
+                <div className="react-divider"><span>ou avec e-mail</span></div>
               </>
+            )}
+            {accountType === "responsable_ceb" && (
+              <>
+                <div className="react-form-row">
+                  <label>Paroisse de la CEB *
+                    <select required value={respParishId} aria-invalid={Boolean(fieldErrors.respParishId)} aria-describedby={fieldErrors.respParishId ? "resp-parish-error" : undefined} onChange={(e) => { setRespParishId(e.target.value); clearFieldError("respParishId"); }}>
+                      <option value="">Choisir une paroisse</option>
+                      {PARISHES.map((p) => <option key={p.id} value={p.id}>{p.name} ? {p.locality}</option>)}
+                    </select>
+                  </label>
+                  <label>Nom de votre CEB *
+                    <input required value={respCustomCeb} aria-invalid={Boolean(fieldErrors.respCustomCeb)} aria-describedby={fieldErrors.respCustomCeb ? "resp-ceb-error" : undefined} onChange={(e) => { setRespCustomCeb(e.target.value); clearFieldError("respCustomCeb"); }} placeholder="Saisissez votre CEB (ex : Saint Michel)" />
+                  </label>
+                </div>
+                {fieldErrors.respParishId && <p id="resp-parish-error" className="react-field-error" role="alert">{fieldErrors.respParishId}</p>}
+                {fieldErrors.respCustomCeb && <p id="resp-ceb-error" className="react-field-error" role="alert">{fieldErrors.respCustomCeb}</p>}
+                <label>Fonction / Motif de la demande
+                  <input value={respMotif} onChange={(e) => setRespMotif(e.target.value)} placeholder="Ex : Responsable d?sign? de la CEB" />
+                </label>
+              </>
+            )}
+            <div className="react-form-row">
+              <label>Pr?nom
+                <input autoComplete="given-name" required value={prenom} aria-invalid={Boolean(fieldErrors.prenom)} aria-describedby={fieldErrors.prenom ? "signup-prenom-error" : undefined} onChange={(event) => { setPrenom(event.target.value); clearFieldError("prenom"); }} />
+              </label>
+              <label>Nom
+                <input autoComplete="family-name" required value={nom} aria-invalid={Boolean(fieldErrors.nom)} aria-describedby={fieldErrors.nom ? "signup-nom-error" : undefined} onChange={(event) => { setNom(event.target.value); clearFieldError("nom"); }} />
+              </label>
+            </div>
+            {fieldErrors.prenom && <p id="signup-prenom-error" className="react-field-error" role="alert">{fieldErrors.prenom}</p>}
+            {fieldErrors.nom && <p id="signup-nom-error" className="react-field-error" role="alert">{fieldErrors.nom}</p>}
+            <label>Adresse e-mail
+              <input type="email" autoComplete="email" required value={email} aria-invalid={Boolean(fieldErrors.signupEmail)} aria-describedby={fieldErrors.signupEmail ? "signup-email-error" : undefined} onChange={(event) => { setEmail(event.target.value); clearFieldError("signupEmail"); }} />
+            </label>
+            {fieldErrors.signupEmail && <p id="signup-email-error" className="react-field-error" role="alert">{fieldErrors.signupEmail}</p>}
+            {respStatusHint === "pending" && tab === "signup" && (
+              <div className="react-notice info">Cette adresse e-mail a d?j? une demande Responsable de CEB en attente de validation.</div>
+            )}
+            {respStatusHint === "rejected" && tab === "signup" && (
+              <div className="react-notice error">Cette adresse e-mail a d?j? une demande Responsable de CEB refus?e.</div>
+            )}
+            <label>T?l?phone
+              <input type="tel" autoComplete="tel" required value={phone} aria-invalid={Boolean(fieldErrors.phone)} aria-describedby={fieldErrors.phone ? "signup-phone-error" : "signup-phone-hint"} onChange={(event) => { setPhone(event.target.value); clearFieldError("phone"); }} placeholder="77 123 45 67" />
+            </label>
+            {fieldErrors.phone ? <p id="signup-phone-error" className="react-field-error" role="alert">{fieldErrors.phone}</p> : <p id="signup-phone-hint" className="react-field-hint">Format s?n?galais, ex. 77 123 45 67.</p>}
+            <label>Mot de passe
+              <input type="password" autoComplete="new-password" minLength={8} required value={password} aria-invalid={Boolean(fieldErrors.password)} aria-describedby={fieldErrors.password ? "signup-password-error" : "signup-password-hint"} onChange={(event) => { setPassword(event.target.value); clearFieldError("password"); }} />
+            </label>
+            {fieldErrors.password ? <p id="signup-password-error" className="react-field-error" role="alert">{fieldErrors.password}</p> : <p id="signup-password-hint" className="react-field-hint">Au moins 8 caract?res.</p>}
+            <label>Confirmer le mot de passe
+              <input type="password" autoComplete="new-password" required value={confirmPassword} aria-invalid={Boolean(fieldErrors.confirmPassword)} aria-describedby={fieldErrors.confirmPassword ? "signup-confirm-error" : undefined} onChange={(event) => { setConfirmPassword(event.target.value); clearFieldError("confirmPassword"); }} />
+            </label>
+            {fieldErrors.confirmPassword && <p id="signup-confirm-error" className="react-field-error" role="alert">{fieldErrors.confirmPassword}</p>}
+            <label className="react-check"><input type="checkbox" checked={acceptedTerms} aria-invalid={Boolean(fieldErrors.acceptedTerms)} onChange={(event) => { setAcceptedTerms(event.target.checked); clearFieldError("acceptedTerms"); }} /> J'accepte les conditions d'utilisation et le traitement des donn?es pour la gestion du p?lerinage.</label>
+            {fieldErrors.acceptedTerms && <p className="react-field-error" role="alert">{fieldErrors.acceptedTerms}</p>}
+            <button className="btn react-full" disabled={busy}>{busy ? "Cr?ation?" : accountType === "admin" ? "Cr?er mon compte administrateur" : accountType === "responsable_ceb" ? "Envoyer ma demande de compte responsable" : "Cr?er mon compte p?lerin"}</button>
           </form>
         )}
       </Card>
       {approvalModal && (
         <div className="react-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="resp-approved-title">
           <div className="react-modal">
-            <span className="react-eyebrow">VALIDATION ACCEPTÉE</span>
-            <h2 id="resp-approved-title">Compte Responsable de CEB approuvé</h2>
+            <span className="react-eyebrow">VALIDATION ACCEPT?E</span>
+            <h2 id="resp-approved-title">Compte Responsable de CEB approuv?</h2>
             <p>
               Votre demande de compte Responsable de CEB
-              {approvalModal.cebName ? <> pour la communauté <b>{approvalModal.cebName}</b></> : null} a été approuvée par l’administrateur.
+              {approvalModal.cebName ? <> pour la communaut? <b>{approvalModal.cebName}</b></> : null} a ?t? approuv?e par l'administrateur.
             </p>
             <p className="mu">Vous pouvez maintenant vous connecter avec votre adresse e-mail et votre mot de passe.</p>
             <button type="button" className="btn react-full" onClick={closeApprovalModal}>
@@ -509,6 +573,17 @@ export function AuthPage() {
         </div>
       )}
     </div>
+  );
+}
+
+function GoogleIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path fill="#4285F4" d="M21.8 12.23c0-.68-.06-1.36-.18-2.02H12v3.83h5.5a4.7 4.7 0 0 1-2.04 3.08v2.56h3.3c1.93-1.78 3.04-4.41 3.04-7.45Z"/>
+      <path fill="#34A853" d="M12 22c2.75 0 5.06-.91 6.74-2.46l-3.3-2.56c-.91.61-2.08.97-3.44.97-2.65 0-4.9-1.79-5.7-4.2H2.89v2.64A9.996 9.996 0 0 0 12 22Z"/>
+      <path fill="#FBBC05" d="M6.3 13.75A6 6 0 0 1 5.99 12c0-.61.1-1.2.31-1.75V7.61H2.89A9.996 9.996 0 0 0 2 12c0 1.61.39 3.14 1.07 4.49l3.23-2.74Z"/>
+      <path fill="#EA4335" d="M12 5.96c1.5 0 2.84.52 3.9 1.52l2.93-2.93C16.95 2.9 14.64 2 12 2A9.996 9.996 0 0 0 2.89 7.61L6.3 10.25c.8-2.41 3.05-4.29 5.7-4.29Z"/>
+    </svg>
   );
 }
 
