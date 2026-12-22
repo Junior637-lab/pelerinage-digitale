@@ -3,25 +3,27 @@
   --card:#ffffff;
   --tx:#0f1f3a;
   --mu:#55688a;
-  --pr:#1d4f9f;
+  --pr:#133d7a;
   --pf:#ffffff;
   --pr2:#e1ecfa;
   --bd:#cfdcee;
   --ok:#1d7a46;
   --ko:#b3261e;
   --wa:#9a6700;
-  --c1:#1d4f9f;
+  --c1:#133d7a;
   --c2:#d4a72c;
   --c3:#4aa3df;
   --c4:#8fb8e8;
   --gold:#d4a72c;
-  --pel1:#1d4f9f;
+  --pel1:#133d7a;
   --pel1d:#7db7f2;
   --pelg:#d4a72c;
   --g1:#1b4a99;
   --g2:#12306b;
   --g3:#0b2150;
   --pr:var(--pel1);
+  --btn-bg:#133d7a;
+  --btn-fg:#ffffff;
   --gold:var(--pelg);
   --c1:var(--pel1);
   --statue:url(../assets/vierge.jpg);
@@ -39,6 +41,8 @@
     --mu:#9db2d1;
     --pr:var(--pel1d);
     --pf:#0a1424;
+    --btn-bg:#1d4f9f;
+    --btn-fg:#ffffff;
     --pr2:#18294a;
     --bd:#243a60;
     --ok:#5fcf8f;
@@ -60,6 +64,8 @@
   --mu:#9db2d1;
   --pr:var(--pel1d);
   --pf:#0a1424;
+  --btn-bg:#1d4f9f;
+  --btn-fg:#ffffff;
   --pr2:#18294a;
   --bd:#243a60;
   --ok:#5fcf8f;
@@ -315,8 +321,8 @@ label.ck input[type=checkbox] { width:22px; height:22px; accent-color:var(--pr);
   padding:12px 16px;
   border-radius:12px;
   border:0;
-  background:var(--pr);
-  color:var(--pf);
+  background:var(--btn-bg);
+  color:var(--btn-fg);
   font-size:16px;
   font-weight:700;
   min-height:44px;
@@ -341,7 +347,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
 /* Segmented control, chips, info boxes */
 .seg { display:inline-flex; border:1px solid var(--bd); border-radius:12px; overflow:hidden; background:var(--card); gap:0; }
 .seg button { flex:1; border:0; background:var(--card); color:var(--tx); padding:8px 12px; font-size:13px; font-weight:600; white-space:nowrap; cursor:pointer; }
-.seg button.on { background:var(--pr); color:var(--pf); font-weight:700; }
+.seg button.on { background:var(--btn-bg); color:var(--btn-fg); font-weight:700; }
 .ch { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
 .chip { display:flex; align-items:center; gap:8px; flex-wrap:wrap; background:var(--pr2); border:1px solid var(--bd); border-radius:14px; padding:8px 12px; margin-bottom:12px; font-size:14px; }
 .inf { background:var(--pr2); color:var(--tx); border-radius:10px; padding:10px 12px; font-size:14px; margin-bottom:6px; }
@@ -413,8 +419,8 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
 .stp button:last-child { margin-right:0; }
 .stp button::after { content:""; position:absolute; left:100%; top:50%; width:14px; height:2px; background:var(--bd); }
 .stp button:last-child::after { display:none; }
-.stp button.dn { background:var(--pr); border-color:var(--pr); color:#fff; cursor:pointer; }
-.stp button.dn::after { background:var(--pr); }
+.stp button.dn { background:var(--btn-bg); border-color:var(--btn-bg); color:var(--btn-fg); cursor:pointer; }
+.stp button.dn::after { background:var(--btn-bg); }
 .stp button.cu { border-color:var(--gold); color:var(--tx); box-shadow:0 0 0 3px rgba(212,167,44,.35); }
 .stp i { font-style:normal; }
 

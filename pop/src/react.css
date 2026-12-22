@@ -574,9 +574,9 @@ main.react-main {
 }
 .react-app .btn.primary,
 .react-app .btn:not(.sec):not(.ghost):not(.google):not(.danger) {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--pr) 88%, white) 0%, var(--pr) 100%);
+  background: linear-gradient(180deg, #1d4f9f 0%, #12306b 100%);
   color: #fff;
-  border-color: color-mix(in srgb, var(--pr) 85%, #000);
+  border-color: #0e2758;
 }
 .react-app .btn.primary:hover:not(:disabled),
 .react-app .btn:not(.sec):not(.ghost):not(.google):not(.danger):hover:not(:disabled) {
@@ -705,7 +705,7 @@ main.react-main {
 .react-status.validee, .react-status.valide { background: var(--ok); }
 .react-status.annulee, .react-status.annule, .react-status.refuse { background: var(--ko); }
 .react-status.a_corriger { background: #a56a13; }
-.react-status.verifie_ceb { background: var(--pr); }
+.react-status.verifie_ceb { background: var(--btn-bg); }
 .react-stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 11px; margin: 14px 0; }
 .react-stat { display: grid; gap: 6px; padding: 17px; border: 1px solid var(--bd); border-radius: 12px; background: var(--card); }
 .react-stat span { color: var(--mu); font-size: 12px; }
