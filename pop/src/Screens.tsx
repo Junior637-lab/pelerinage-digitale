@@ -55,6 +55,55 @@ function NoticeBox({ notice }: { notice: Notice | null }) {
   return <div className={`react-notice ${notice.kind}`} role={notice.kind === "error" ? "alert" : "status"}>{notice.text}</div>;
 }
 
+function PasswordField({
+  label,
+  value,
+  onChange,
+  autoComplete,
+  required = false,
+  minLength,
+  describedBy,
+  error,
+  hint,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  autoComplete: string;
+  required?: boolean;
+  minLength?: number;
+  describedBy?: string;
+  error?: string;
+  hint?: string;
+}) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <div className="react-password-field">
+      <label>{label}
+        <input
+          type={visible ? "text" : "password"}
+          autoComplete={autoComplete}
+          minLength={minLength}
+          required={required}
+          value={value}
+          aria-invalid={Boolean(error)}
+          aria-describedby={describedBy}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      </label>
+      <label className="react-check react-show-pw">
+        <input type="checkbox" checked={visible} onChange={(event) => setVisible(event.target.checked)} />
+        Afficher le mot de passe
+      </label>
+      {error ? (
+        <p id={describedBy} className="react-field-error" role="alert">{error}</p>
+      ) : hint ? (
+        <p id={describedBy} className="react-field-hint">{hint}</p>
+      ) : null}
+    </div>
+  );
+}
+
 function canonicalStatus(status: RegistrationStatus): RegistrationStatus {
   if (status === "en_attente") return "soumis";
   if (status === "validee") return "valide";
@@ -402,14 +451,8 @@ export function AuthPage() {
         <div className="react-auth-intro"><span className="react-eyebrow">S?CURIT? DU COMPTE</span><h1>Nouveau mot de passe</h1><p>Choisissez un nouveau mot de passe pour votre compte.</p></div>
         <Card className="react-auth-card"><NoticeBox notice={success ? { kind: "ok", text: success } : null} /><NoticeBox notice={formError ? { kind: "error", text: formError } : null} />
           <form className="react-form" onSubmit={(event) => void submitPasswordReset(event)} noValidate>
-            <label>Nouveau mot de passe
-              <input type="password" autoComplete="new-password" minLength={8} required value={recoveryPassword} aria-invalid={Boolean(fieldErrors.recoveryPassword)} aria-describedby={fieldErrors.recoveryPassword ? "recovery-password-error" : undefined} onChange={(event) => { setRecoveryPassword(event.target.value); clearFieldError("recoveryPassword"); }} />
-            </label>
-            {fieldErrors.recoveryPassword && <p id="recovery-password-error" className="react-field-error" role="alert">{fieldErrors.recoveryPassword}</p>}
-            <label>Confirmer le mot de passe
-              <input type="password" autoComplete="new-password" required value={recoveryConfirmation} aria-invalid={Boolean(fieldErrors.recoveryConfirmation)} aria-describedby={fieldErrors.recoveryConfirmation ? "recovery-confirm-error" : undefined} onChange={(event) => { setRecoveryConfirmation(event.target.value); clearFieldError("recoveryConfirmation"); }} />
-            </label>
-            {fieldErrors.recoveryConfirmation && <p id="recovery-confirm-error" className="react-field-error" role="alert">{fieldErrors.recoveryConfirmation}</p>}
+            <PasswordField label="Nouveau mot de passe" value={recoveryPassword} autoComplete="new-password" minLength={8} required describedBy={fieldErrors.recoveryPassword ? "recovery-password-error" : undefined} error={fieldErrors.recoveryPassword} onChange={(value) => { setRecoveryPassword(value); clearFieldError("recoveryPassword"); }} />
+            <PasswordField label="Confirmer le mot de passe" value={recoveryConfirmation} autoComplete="new-password" required describedBy={fieldErrors.recoveryConfirmation ? "recovery-confirm-error" : undefined} error={fieldErrors.recoveryConfirmation} onChange={(value) => { setRecoveryConfirmation(value); clearFieldError("recoveryConfirmation"); }} />
             <button className="btn react-full" disabled={busy}>{busy ? "Mise ? jour?" : "Enregistrer le mot de passe"}</button>
           </form>
         </Card>
@@ -464,10 +507,7 @@ export function AuthPage() {
             {respStatusHint === "rejected" && (
               <div className="react-notice error">Votre demande de compte Responsable de CEB a ?t? refus?e par l'administrateur.</div>
             )}
-            <label>Mot de passe
-              <input type="password" autoComplete="current-password" required value={password} aria-invalid={Boolean(fieldErrors.loginPassword)} aria-describedby={fieldErrors.loginPassword ? "login-password-error" : undefined} onChange={(event) => { setPassword(event.target.value); clearFieldError("loginPassword"); }} />
-            </label>
-            {fieldErrors.loginPassword && <p id="login-password-error" className="react-field-error" role="alert">{fieldErrors.loginPassword}</p>}
+            <PasswordField label="Mot de passe" value={password} autoComplete="current-password" required describedBy={fieldErrors.loginPassword ? "login-password-error" : undefined} error={fieldErrors.loginPassword} onChange={(value) => { setPassword(value); clearFieldError("loginPassword"); }} />
             <button className="btn react-full" disabled={busy}>{busy ? "Connexion?" : "Se connecter"}</button>
             <button type="button" className="react-text-button" disabled={busy} onClick={() => void sendPasswordReset()}>Mot de passe oubli? ?</button>
           </form>
@@ -542,14 +582,8 @@ export function AuthPage() {
               <input type="tel" autoComplete="tel" required value={phone} aria-invalid={Boolean(fieldErrors.phone)} aria-describedby={fieldErrors.phone ? "signup-phone-error" : "signup-phone-hint"} onChange={(event) => { setPhone(event.target.value); clearFieldError("phone"); }} placeholder="77 123 45 67" />
             </label>
             {fieldErrors.phone ? <p id="signup-phone-error" className="react-field-error" role="alert">{fieldErrors.phone}</p> : <p id="signup-phone-hint" className="react-field-hint">Format s?n?galais, ex. 77 123 45 67.</p>}
-            <label>Mot de passe
-              <input type="password" autoComplete="new-password" minLength={8} required value={password} aria-invalid={Boolean(fieldErrors.password)} aria-describedby={fieldErrors.password ? "signup-password-error" : "signup-password-hint"} onChange={(event) => { setPassword(event.target.value); clearFieldError("password"); }} />
-            </label>
-            {fieldErrors.password ? <p id="signup-password-error" className="react-field-error" role="alert">{fieldErrors.password}</p> : <p id="signup-password-hint" className="react-field-hint">Au moins 8 caract?res.</p>}
-            <label>Confirmer le mot de passe
-              <input type="password" autoComplete="new-password" required value={confirmPassword} aria-invalid={Boolean(fieldErrors.confirmPassword)} aria-describedby={fieldErrors.confirmPassword ? "signup-confirm-error" : undefined} onChange={(event) => { setConfirmPassword(event.target.value); clearFieldError("confirmPassword"); }} />
-            </label>
-            {fieldErrors.confirmPassword && <p id="signup-confirm-error" className="react-field-error" role="alert">{fieldErrors.confirmPassword}</p>}
+            <PasswordField label="Mot de passe" value={password} autoComplete="new-password" minLength={8} required describedBy={fieldErrors.password ? "signup-password-error" : "signup-password-hint"} error={fieldErrors.password} hint="Au moins 8 caract?res." onChange={(value) => { setPassword(value); clearFieldError("password"); }} />
+            <PasswordField label="Confirmer le mot de passe" value={confirmPassword} autoComplete="new-password" required describedBy={fieldErrors.confirmPassword ? "signup-confirm-error" : undefined} error={fieldErrors.confirmPassword} onChange={(value) => { setConfirmPassword(value); clearFieldError("confirmPassword"); }} />
             <label className="react-check"><input type="checkbox" checked={acceptedTerms} aria-invalid={Boolean(fieldErrors.acceptedTerms)} onChange={(event) => { setAcceptedTerms(event.target.checked); clearFieldError("acceptedTerms"); }} /> J'accepte les conditions d'utilisation et le traitement des donn?es pour la gestion du p?lerinage.</label>
             {fieldErrors.acceptedTerms && <p className="react-field-error" role="alert">{fieldErrors.acceptedTerms}</p>}
             <button className="btn react-full" disabled={busy}>{busy ? "Cr?ation?" : accountType === "admin" ? "Cr?er mon compte administrateur" : accountType === "responsable_ceb" ? "Envoyer ma demande de compte responsable" : "Cr?er mon compte p?lerin"}</button>
