@@ -643,7 +643,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const startGoogle = useCallback(async (intent: "login" | "pelerin" | "admin" = "login") => {
-    if (!supabaseClient) throw new Error("Supabase n'est pas configur?.");
+    if (!supabaseClient) throw new Error("Supabase n’est pas configuré.");
     if (intent === "admin" || intent === "pelerin") {
       sessionStorage.setItem("pop_google_signup", intent);
     } else {

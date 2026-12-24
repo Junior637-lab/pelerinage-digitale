@@ -18,7 +18,7 @@ import {
   type RegistrationStatus,
 } from "./domain";
 import { fromSupabaseRecord, toPaymentRecord, useApp, type StaffProfile } from "./AppContext";
-import { supabaseClient } from "./supabaseClient";
+import { ensureCebForParish, supabaseClient } from "./supabaseClient";
 import { readDraft, writeDraft, clearDraft } from "./storage";
 import { formatAuditTitle } from "./pages/exportUtils";
 import egliseUrl from "../assets/eglise.jpg";
@@ -338,11 +338,11 @@ export function AuthPage() {
     setFormError("");
     setSuccess("");
     const nextErrors: Record<string, string> = {};
-    if (!prenom.trim()) nextErrors.prenom = "Le pr?nom est obligatoire.";
+    if (!prenom.trim()) nextErrors.prenom = "Le prénom est obligatoire.";
     if (!nom.trim()) nextErrors.nom = "Le nom est obligatoire.";
     if (!email.trim()) nextErrors.signupEmail = "L'adresse e-mail est obligatoire.";
-    if (!isValidSenegalPhone(phone)) nextErrors.phone = "Saisissez un num?ro de t?l?phone s?n?galais valide (ex : 77 123 45 67).";
-    if (password.length < 8) nextErrors.password = "Le mot de passe doit contenir au moins 8 caract?res.";
+    if (!isValidSenegalPhone(phone)) nextErrors.phone = "Saisissez un numéro de téléphone sénégalais valide (ex : 77 123 45 67).";
+    if (password.length < 8) nextErrors.password = "Le mot de passe doit contenir au moins 8 caractères.";
     if (password !== confirmPassword) nextErrors.confirmPassword = "Les mots de passe ne correspondent pas.";
     if (accountType === "responsable_ceb") {
       if (!respParishId) nextErrors.respParishId = "Choisissez la paroisse de votre CEB.";
@@ -351,7 +351,7 @@ export function AuthPage() {
     if (!acceptedTerms) nextErrors.acceptedTerms = "Vous devez accepter les conditions d'utilisation.";
     setFieldErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) {
-      setFormError("Veuillez corriger les champs indiqu?s.");
+      setFormError("Veuillez corriger les champs indiqués.");
       return;
     }
     setBusy(true);
@@ -377,7 +377,7 @@ export function AuthPage() {
       setConfirmPassword("");
       setFieldErrors({});
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Cr?ation du compte impossible.";
+      const message = error instanceof Error ? error.message : "Création du compte impossible.";
       setFormError(message);
       const lowered = message.toLowerCase();
       if (lowered.includes("e-mail") || lowered.includes("compte existe")) {
@@ -408,7 +408,7 @@ export function AuthPage() {
     setFormError("");
     setSuccess("");
     const nextErrors: Record<string, string> = {};
-    if (recoveryPassword.length < 8) nextErrors.recoveryPassword = "Le mot de passe doit contenir au moins 8 caract?res.";
+    if (recoveryPassword.length < 8) nextErrors.recoveryPassword = "Le mot de passe doit contenir au moins 8 caractères.";
     if (recoveryPassword !== recoveryConfirmation) nextErrors.recoveryConfirmation = "Les mots de passe ne correspondent pas.";
     setFieldErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
@@ -418,9 +418,9 @@ export function AuthPage() {
       setRecoveryPassword("");
       setRecoveryConfirmation("");
       setFieldErrors({});
-      setSuccess("Mot de passe mis ? jour. Vous pouvez vous connecter.");
+      setSuccess("Mot de passe mis à jour. Vous pouvez vous connecter.");
     } catch (error) {
-      setFormError(error instanceof Error ? error.message : "La mise ? jour du mot de passe a ?chou?.");
+      setFormError(error instanceof Error ? error.message : "La mise à jour du mot de passe a échoué.");
     } finally {
       setBusy(false);
     }
@@ -437,9 +437,9 @@ export function AuthPage() {
     setBusy(true);
     try {
       await requestPasswordReset(email);
-      setSuccess("Si un compte correspond ? cette adresse, un e-mail de r?initialisation vient d'?tre envoy?.");
+      setSuccess("Si un compte correspond à cette adresse, un e-mail de réinitialisation vient d’être envoyé.");
     } catch (error) {
-      setFormError(error instanceof Error ? error.message : "L'envoi de l'e-mail de r?initialisation a ?chou?.");
+      setFormError(error instanceof Error ? error.message : "L’envoi de l’e-mail de réinitialisation a échoué.");
     } finally {
       setBusy(false);
     }
@@ -448,12 +448,12 @@ export function AuthPage() {
   if (passwordRecoveryMode) {
     return (
       <div className="react-page react-auth-layout">
-        <div className="react-auth-intro"><span className="react-eyebrow">S?CURIT? DU COMPTE</span><h1>Nouveau mot de passe</h1><p>Choisissez un nouveau mot de passe pour votre compte.</p></div>
+        <div className="react-auth-intro"><span className="react-eyebrow">SÉCURITÉ DU COMPTE</span><h1>Nouveau mot de passe</h1><p>Choisissez un nouveau mot de passe pour votre compte.</p></div>
         <Card className="react-auth-card"><NoticeBox notice={success ? { kind: "ok", text: success } : null} /><NoticeBox notice={formError ? { kind: "error", text: formError } : null} />
           <form className="react-form" onSubmit={(event) => void submitPasswordReset(event)} noValidate>
             <PasswordField label="Nouveau mot de passe" value={recoveryPassword} autoComplete="new-password" minLength={8} required describedBy={fieldErrors.recoveryPassword ? "recovery-password-error" : undefined} error={fieldErrors.recoveryPassword} onChange={(value) => { setRecoveryPassword(value); clearFieldError("recoveryPassword"); }} />
             <PasswordField label="Confirmer le mot de passe" value={recoveryConfirmation} autoComplete="new-password" required describedBy={fieldErrors.recoveryConfirmation ? "recovery-confirm-error" : undefined} error={fieldErrors.recoveryConfirmation} onChange={(value) => { setRecoveryConfirmation(value); clearFieldError("recoveryConfirmation"); }} />
-            <button className="btn react-full" disabled={busy}>{busy ? "Mise ? jour?" : "Enregistrer le mot de passe"}</button>
+            <button className="btn react-full" disabled={busy}>{busy ? "Mise à jour…" : "Enregistrer le mot de passe"}</button>
           </form>
         </Card>
       </div>
@@ -464,19 +464,19 @@ export function AuthPage() {
     <div className="react-page react-auth-layout">
       <div className="react-auth-intro">
         <span className="react-eyebrow">VOTRE ESPACE PERSONNEL</span>
-        <h1>Bienvenue sur P?lerinages Digital</h1>
-        <p>Connectez-vous pour retrouver votre dossier ou cr?ez un compte selon votre r?le dans l'organisation du p?lerinage.</p>
+        <h1>Bienvenue sur Pèlerinages Digital</h1>
+        <p>Connectez-vous pour retrouver votre dossier ou créez un compte selon votre rôle dans l’organisation du pèlerinage.</p>
         <div className="react-auth-points">
           <div className="react-auth-point">
-            <b>P?lerin</b>
-            <span>Inscription en ligne, d?claration Wave ou Orange Money et suivi de dossier.</span>
+            <b>Pèlerin</b>
+            <span>Inscription en ligne, déclaration Wave ou Orange Money et suivi de dossier.</span>
           </div>
           <div className="react-auth-point">
             <b>Responsable de CEB</b>
-            <span>V?rification des paiements, validation des p?lerins et export des listes de votre CEB.</span>
+            <span>Vérification des paiements, validation des pèlerins et export des listes de votre CEB.</span>
           </div>
           <div className="react-auth-point">
-            <b>Administration dioc?saine</b>
+            <b>Administration diocésaine</b>
             <span>Ouverture des campagnes, supervision des CEB et pilotage global.</span>
           </div>
         </div>
@@ -484,7 +484,7 @@ export function AuthPage() {
       <Card className="react-auth-card">
         <div className="react-tabs">
           <button type="button" className={tab === "login" ? "active" : ""} onClick={() => { setTab("login"); setFormError(""); setFieldErrors({}); }}>Connexion</button>
-          <button type="button" className={tab === "signup" ? "active" : ""} onClick={() => { setTab("signup"); setFormError(""); setFieldErrors({}); }}>Cr?er un compte</button>
+          <button type="button" className={tab === "signup" ? "active" : ""} onClick={() => { setTab("signup"); setFormError(""); setFieldErrors({}); }}>Créer un compte</button>
         </div>
         <NoticeBox notice={authMessage ? { kind: "error", text: authMessage } : null} />
         <NoticeBox notice={success ? { kind: "ok", text: success } : null} />
@@ -505,35 +505,35 @@ export function AuthPage() {
               <div className="react-notice info">Votre demande de compte Responsable de CEB est en attente de validation par l'administrateur.</div>
             )}
             {respStatusHint === "rejected" && (
-              <div className="react-notice error">Votre demande de compte Responsable de CEB a ?t? refus?e par l'administrateur.</div>
+              <div className="react-notice error">Votre demande de compte Responsable de CEB a été refusée par l’administrateur.</div>
             )}
             <PasswordField label="Mot de passe" value={password} autoComplete="current-password" required describedBy={fieldErrors.loginPassword ? "login-password-error" : undefined} error={fieldErrors.loginPassword} onChange={(value) => { setPassword(value); clearFieldError("loginPassword"); }} />
-            <button className="btn react-full" disabled={busy}>{busy ? "Connexion?" : "Se connecter"}</button>
-            <button type="button" className="react-text-button" disabled={busy} onClick={() => void sendPasswordReset()}>Mot de passe oubli? ?</button>
+            <button className="btn react-full" disabled={busy}>{busy ? "Connexion…" : "Se connecter"}</button>
+            <button type="button" className="react-text-button" disabled={busy} onClick={() => void sendPasswordReset()}>Mot de passe oublié ?</button>
           </form>
         ) : (
           <form onSubmit={(e) => void submitSignup(e)} className="react-form" noValidate>
-            <h2>Cr?er un compte</h2>
+            <h2>Créer un compte</h2>
             <div className="react-choice-grid">
-              <button type="button" className={accountType === "pelerin" ? "selected" : ""} onClick={() => { setAccountType("pelerin"); setFieldErrors({}); }}><b>Compte p?lerin</b><small>Inscription et suivi</small></button>
+              <button type="button" className={accountType === "pelerin" ? "selected" : ""} onClick={() => { setAccountType("pelerin"); setFieldErrors({}); }}><b>Compte pèlerin</b><small>Inscription et suivi</small></button>
               <button type="button" className={accountType === "responsable_ceb" ? "selected" : ""} onClick={() => { setAccountType("responsable_ceb"); setFieldErrors({}); }}><b>Responsable de CEB</b><small>Validation & gestion CEB</small></button>
-              <button type="button" className={accountType === "admin" ? "selected" : ""} onClick={() => { setAccountType("admin"); setFieldErrors({}); }}><b>Administrateur</b><small>Acc?s prot?g?</small></button>
+              <button type="button" className={accountType === "admin" ? "selected" : ""} onClick={() => { setAccountType("admin"); setFieldErrors({}); }}><b>Administrateur</b><small>Accès protégé</small></button>
             </div>
             {accountType === "responsable_ceb" && (
               <div className="react-notice info">
-                Votre compte sera cr?? avec le statut <b>? En attente de validation ?</b>. L'administrateur v?rifiera votre demande et activera directement votre acc?s.
+                Votre compte sera créé avec le statut <b>« En attente de validation »</b>. L’administrateur vérifiera votre demande et activera directement votre accès.
               </div>
             )}
             {accountType === "admin" && (
               <div className="react-notice info">
-                Cr?ation simplifi?e du compte <b>Administrateur</b> (strictement limit?e ? <b>3 administrateurs maximum</b> sur la plateforme).
+                Création simplifiée du compte <b>Administrateur</b> (strictement limitée à <b>3 administrateurs maximum</b> sur la plateforme).
               </div>
             )}
             {accountType === "pelerin" && (
               <>
                 <button type="button" className="btn google react-full" onClick={() => void google("pelerin")} disabled={busy}>
                   <GoogleIcon />
-                  Cr?er un compte p?lerin avec Google
+                  Créer un compte pèlerin avec Google
                 </button>
                 <div className="react-divider"><span>ou avec e-mail</span></div>
               </>
@@ -544,7 +544,7 @@ export function AuthPage() {
                   <label>Paroisse de la CEB *
                     <select required value={respParishId} aria-invalid={Boolean(fieldErrors.respParishId)} aria-describedby={fieldErrors.respParishId ? "resp-parish-error" : undefined} onChange={(e) => { setRespParishId(e.target.value); clearFieldError("respParishId"); }}>
                       <option value="">Choisir une paroisse</option>
-                      {PARISHES.map((p) => <option key={p.id} value={p.id}>{p.name} ? {p.locality}</option>)}
+                      {PARISHES.map((p) => <option key={p.id} value={p.id}>{p.name} — {p.locality}</option>)}
                     </select>
                   </label>
                   <label>Nom de votre CEB *
@@ -554,12 +554,12 @@ export function AuthPage() {
                 {fieldErrors.respParishId && <p id="resp-parish-error" className="react-field-error" role="alert">{fieldErrors.respParishId}</p>}
                 {fieldErrors.respCustomCeb && <p id="resp-ceb-error" className="react-field-error" role="alert">{fieldErrors.respCustomCeb}</p>}
                 <label>Fonction / Motif de la demande
-                  <input value={respMotif} onChange={(e) => setRespMotif(e.target.value)} placeholder="Ex : Responsable d?sign? de la CEB" />
+                  <input value={respMotif} onChange={(e) => setRespMotif(e.target.value)} placeholder="Ex : Responsable désigné de la CEB" />
                 </label>
               </>
             )}
             <div className="react-form-row">
-              <label>Pr?nom
+              <label>Prénom
                 <input autoComplete="given-name" required value={prenom} aria-invalid={Boolean(fieldErrors.prenom)} aria-describedby={fieldErrors.prenom ? "signup-prenom-error" : undefined} onChange={(event) => { setPrenom(event.target.value); clearFieldError("prenom"); }} />
               </label>
               <label>Nom
@@ -573,31 +573,31 @@ export function AuthPage() {
             </label>
             {fieldErrors.signupEmail && <p id="signup-email-error" className="react-field-error" role="alert">{fieldErrors.signupEmail}</p>}
             {respStatusHint === "pending" && tab === "signup" && (
-              <div className="react-notice info">Cette adresse e-mail a d?j? une demande Responsable de CEB en attente de validation.</div>
+              <div className="react-notice info">Cette adresse e-mail a déjà une demande Responsable de CEB en attente de validation.</div>
             )}
             {respStatusHint === "rejected" && tab === "signup" && (
-              <div className="react-notice error">Cette adresse e-mail a d?j? une demande Responsable de CEB refus?e.</div>
+              <div className="react-notice error">Cette adresse e-mail a déjà une demande Responsable de CEB refusée.</div>
             )}
-            <label>T?l?phone
+            <label>Téléphone
               <input type="tel" autoComplete="tel" required value={phone} aria-invalid={Boolean(fieldErrors.phone)} aria-describedby={fieldErrors.phone ? "signup-phone-error" : "signup-phone-hint"} onChange={(event) => { setPhone(event.target.value); clearFieldError("phone"); }} placeholder="77 123 45 67" />
             </label>
-            {fieldErrors.phone ? <p id="signup-phone-error" className="react-field-error" role="alert">{fieldErrors.phone}</p> : <p id="signup-phone-hint" className="react-field-hint">Format s?n?galais, ex. 77 123 45 67.</p>}
-            <PasswordField label="Mot de passe" value={password} autoComplete="new-password" minLength={8} required describedBy={fieldErrors.password ? "signup-password-error" : "signup-password-hint"} error={fieldErrors.password} hint="Au moins 8 caract?res." onChange={(value) => { setPassword(value); clearFieldError("password"); }} />
+            {fieldErrors.phone ? <p id="signup-phone-error" className="react-field-error" role="alert">{fieldErrors.phone}</p> : <p id="signup-phone-hint" className="react-field-hint">Format sénégalais, ex. 77 123 45 67.</p>}
+            <PasswordField label="Mot de passe" value={password} autoComplete="new-password" minLength={8} required describedBy={fieldErrors.password ? "signup-password-error" : "signup-password-hint"} error={fieldErrors.password} hint="Au moins 8 caractères." onChange={(value) => { setPassword(value); clearFieldError("password"); }} />
             <PasswordField label="Confirmer le mot de passe" value={confirmPassword} autoComplete="new-password" required describedBy={fieldErrors.confirmPassword ? "signup-confirm-error" : undefined} error={fieldErrors.confirmPassword} onChange={(value) => { setConfirmPassword(value); clearFieldError("confirmPassword"); }} />
-            <label className="react-check"><input type="checkbox" checked={acceptedTerms} aria-invalid={Boolean(fieldErrors.acceptedTerms)} onChange={(event) => { setAcceptedTerms(event.target.checked); clearFieldError("acceptedTerms"); }} /> J'accepte les conditions d'utilisation et le traitement des donn?es pour la gestion du p?lerinage.</label>
+            <label className="react-check"><input type="checkbox" checked={acceptedTerms} aria-invalid={Boolean(fieldErrors.acceptedTerms)} onChange={(event) => { setAcceptedTerms(event.target.checked); clearFieldError("acceptedTerms"); }} /> J'accepte les conditions d'utilisation et le traitement des données pour la gestion du pèlerinage.</label>
             {fieldErrors.acceptedTerms && <p className="react-field-error" role="alert">{fieldErrors.acceptedTerms}</p>}
-            <button className="btn react-full" disabled={busy}>{busy ? "Cr?ation?" : accountType === "admin" ? "Cr?er mon compte administrateur" : accountType === "responsable_ceb" ? "Envoyer ma demande de compte responsable" : "Cr?er mon compte p?lerin"}</button>
+            <button className="btn react-full" disabled={busy}>{busy ? "Création…" : accountType === "admin" ? "Créer mon compte administrateur" : accountType === "responsable_ceb" ? "Envoyer ma demande de compte responsable" : "Créer mon compte pèlerin"}</button>
           </form>
         )}
       </Card>
       {approvalModal && (
         <div className="react-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="resp-approved-title">
           <div className="react-modal">
-            <span className="react-eyebrow">VALIDATION ACCEPT?E</span>
-            <h2 id="resp-approved-title">Compte Responsable de CEB approuv?</h2>
+            <span className="react-eyebrow">VALIDATION ACCEPTÉE</span>
+            <h2 id="resp-approved-title">Compte Responsable de CEB approuvé</h2>
             <p>
               Votre demande de compte Responsable de CEB
-              {approvalModal.cebName ? <> pour la communaut? <b>{approvalModal.cebName}</b></> : null} a ?t? approuv?e par l'administrateur.
+              {approvalModal.cebName ? <> pour la communauté <b>{approvalModal.cebName}</b></> : null} a été approuvée par l’administrateur.
             </p>
             <p className="mu">Vous pouvez maintenant vous connecter avec votre adresse e-mail et votre mot de passe.</p>
             <button type="button" className="btn react-full" onClick={closeApprovalModal}>
@@ -735,7 +735,7 @@ export function RegistrationPage() {
     setCebError("");
     if (!form.parish) return () => { active = false; };
     if (!supabaseClient) {
-      setCebError("Supabase n'est pas configur?; les CEB disponibles ne peuvent pas ?tre charg?es.");
+      setCebError("Supabase n’est pas configuré ; les CEB disponibles ne peuvent pas être chargées.");
       return () => { active = false; };
     }
     setCebLoading(true);
@@ -779,11 +779,11 @@ export function RegistrationPage() {
   }
 
   const steps = [
-    { t: "Identit?", k: "id" },
+    { t: "Identité", k: "id" },
     { t: "Paroisse & contact", k: "par" },
-    { t: "Transport & sant?", k: "tr" },
+    { t: "Transport & santé", k: "tr" },
     ...(age !== null && age < 18 ? [{ t: "Autorisation parentale", k: "auth" }] : []),
-    { t: "Photo & pi?ce", k: "photo" },
+    { t: "Photo & pièce", k: "photo" },
     { t: "Paiement & confirmation", k: "pay" },
   ];
   const pos = Math.min(step, steps.length - 1);
@@ -791,17 +791,17 @@ export function RegistrationPage() {
   function validateStep(index: number): string | null {
     const key = steps[index]?.k;
     if (key === "id") {
-      if (!form.prenom.trim() || !form.nom.trim()) return "Le pr?nom et le nom sont obligatoires.";
+      if (!form.prenom.trim() || !form.nom.trim()) return "Le prénom et le nom sont obligatoires.";
       if (!form.dob) return "La date de naissance est obligatoire.";
       if (age !== null && (age < 0 || age > 110 || (pilgrimage === "ENFANTS" && (age < 5 || age > 18)))) {
-        return pilgrimage === "ENFANTS" ? "Le p?lerinage des enfants accueille les participants de 5 ? 18 ans." : "La date de naissance n?est pas valide.";
+        return pilgrimage === "ENFANTS" ? "Le pèlerinage des enfants accueille les participants de 5 à 18 ans." : "La date de naissance n’est pas valide.";
       }
-      if (!isValidSenegalPhone(form.tel)) return "Saisissez un num?ro de t?l?phone s?n?galais valide.";
+      if (!isValidSenegalPhone(form.tel)) return "Saisissez un numéro de téléphone sénégalais valide.";
     }
     if (key === "par") {
       if (!form.parish) return "Choisissez votre paroisse.";
-      if (!form.cebId || !cebs.some((ceb) => ceb.id === Number(form.cebId))) return "Choisissez une CEB active d?finie par l?administrateur.";
-      if (!isValidSenegalPhone(form.emergencyPhone)) return "Le num?ro du contact d'urgence est obligatoire et doit ?tre valide.";
+      if (form.ceb.trim().length < 2) return "Saisissez le nom de votre CEB (au moins 2 caractères).";
+      if (!isValidSenegalPhone(form.emergencyPhone)) return "Le numéro du contact d’urgence est obligatoire et doit être valide.";
       if (!form.emergency.trim()) return "Le nom du contact d'urgence est obligatoire.";
     }
     if (key === "tr") {
@@ -809,24 +809,24 @@ export function RegistrationPage() {
     }
     if (key === "auth") {
       if (!form.guardian.trim() || !isValidSenegalPhone(form.guardianPhone) || !form.guardianRelation || !form.consent || !form.guardianSignature.trim()) {
-        return "Pour un mineur, les coordonn?es, le lien, la signature du repr?sentant l?gal et son accord sont obligatoires.";
+        return "Pour un mineur, les coordonnées, le lien, la signature du représentant légal et son accord sont obligatoires.";
       }
       if ((age ?? 99) < 12 && (!form.accompanying.trim() || !isValidSenegalPhone(form.accompanyingPhone))) {
-        return "Un adulte accompagnateur avec un num?ro valide est obligatoire pour un enfant de moins de 12 ans.";
+        return "Un adulte accompagnateur avec un numéro valide est obligatoire pour un enfant de moins de 12 ans.";
       }
       const signature = form.guardianSignature.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
       const guardian = form.guardian.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-      if (!signature.includes(guardian)) return "La signature ?lectronique doit contenir le nom du repr?sentant l?gal.";
+      if (!signature.includes(guardian)) return "La signature électronique doit contenir le nom du représentant légal.";
     }
     if (key === "photo") {
-      if (requiredPhoto && !form.photo) return "La photo est requise pour le badge de p?lerin.";
-      if (identityRequired && (!form.piece || !form.pieceNumber.trim())) return "Pour le trajet en bateau vers Popenguine, le type et le num?ro de la pi?ce d?identit? sont obligatoires.";
+      if (requiredPhoto && !form.photo) return "La photo est requise pour le badge de pèlerin.";
+      if (identityRequired && (!form.piece || !form.pieceNumber.trim())) return "Pour le trajet en bateau vers Popenguine, le type et le numéro de la pièce d’identité sont obligatoires.";
     }
     if (key === "pay") {
-      if (price > 0 && form.mode !== "especes" && !/^[A-Za-z0-9._-]{6,40}$/.test(form.reference.trim())) return "Saisissez une r?f?rence de paiement valide (6 ? 40 caract?res).";
+      if (price > 0 && form.mode !== "especes" && !/^[A-Za-z0-9._-]{6,40}$/.test(form.reference.trim())) return "Saisissez une référence de paiement valide (6 à 40 caractères).";
       const selectedNumber = availablePaymentNumbers.find((number) => number.id === Number(form.numberId));
-      if (price > 0 && form.mode !== "especes" && !selectedNumber) return `Aucun num?ro ${form.mode === "wave" ? "Wave" : "Orange Money"} disponible. Contactez votre responsable.`;
-      if (price > 0 && form.mode !== "especes" && !isValidSenegalPhone(form.payerNumber)) return "Saisissez le num?ro de t?l?phone utilis? pour payer.";
+      if (price > 0 && form.mode !== "especes" && !selectedNumber) return `Aucun numéro ${form.mode === "wave" ? "Wave" : "Orange Money"} disponible. Contactez votre responsable.`;
+      if (price > 0 && form.mode !== "especes" && !isValidSenegalPhone(form.payerNumber)) return "Saisissez le numéro de téléphone utilisé pour payer.";
     }
     return null;
   }
@@ -851,43 +851,45 @@ export function RegistrationPage() {
       navigate("/connexion", { state: { from: { pathname: "/inscription" } } });
       return;
     }
-    if (!hasPublishedEdition || !publishedEdition) { setNotice({ kind: "error", text: "Aucune ?dition n?est publi?e par l?administrateur pour le moment." }); return; }
-    if (!supabaseClient) { setNotice({ kind: "error", text: "Supabase n?est pas configur?. L?inscription n?a pas ?t? enregistr?e." }); return; }
+    if (!hasPublishedEdition || !publishedEdition) { setNotice({ kind: "error", text: "Aucune édition n’est publiée par l’administrateur pour le moment." }); return; }
+    if (!supabaseClient) { setNotice({ kind: "error", text: "Supabase n’est pas configuré. L’inscription n’a pas été enregistrée." }); return; }
     if (!admission.open) { setNotice({ kind: "error", text: admission.message }); return; }
 
     const parishId = Number(form.parish);
     const selectedNumber = availablePaymentNumbers.find((number) => number.id === Number(form.numberId));
-    const record: PilgrimRecord = {
-      code: randomCode(pilgrimage, year),
-      pel: pilgrimage, ed: year,
-      nom: form.nom.trim().toLocaleUpperCase("fr-FR"), prenom: form.prenom.trim(),
-      dob: form.dob, tel: normalizePhone(form.tel), par: parishId, cebId: Number(form.cebId),
-      sexe: form.sexe, statut: "soumis",
-      transport: item.transport === "bus" ? "bus" : form.transport,
-      paiement: form.mode, at: new Date().toISOString(), uid: user.id,
-      email: form.email.trim().toLowerCase(), loc: form.address.trim(),
-      wa: form.whatsapp ? normalizePhone(form.whatsapp) : undefined,
-      ceb: cebs.find((ceb) => ceb.id === Number(form.cebId))?.nom,
-      groupe: form.group.trim() || undefined, heb: form.hebergement, repas: form.repas, mob: form.mobility,
-      allerg: form.allergies.trim() || undefined, trait: form.treatment.trim() || undefined,
-      cu: form.emergency.trim(), cutel: normalizePhone(form.emergencyPhone), cu2: form.emergencySecond.trim() || undefined,
-      piece: form.piece || undefined, piecen: form.pieceNumber.trim() || undefined, photo: form.photo || undefined,
-      ...(age !== null && age < 18 ? { tut: { nom: form.guardian.trim(), tel: normalizePhone(form.guardianPhone), lien: form.guardianRelation, consent: form.consent, sign: form.guardianSignature.trim(), acc: form.accompanying.trim(), accTel: normalizePhone(form.accompanyingPhone) } } : {}),
-      ...(price > 0 && form.mode !== "especes" ? { dpay: { mode: form.mode === "orange_money" ? "orange_money" as const : "wave" as const, ref: form.reference.trim(), payer: normalizePhone(form.payerNumber), amount: price, numberId: selectedNumber?.id || 0, number: selectedNumber?.num || "", date: new Date().toISOString(), status: "pend" as const } } : {}),
-    };
-
+    let pendingRecord: PilgrimRecord | null = null;
     setBusy(true);
     try {
+      const resolvedCeb = await ensureCebForParish(parishId, form.ceb, cebs);
+      const record: PilgrimRecord = {
+        code: randomCode(pilgrimage, year),
+        pel: pilgrimage, ed: year,
+        nom: form.nom.trim().toLocaleUpperCase("fr-FR"), prenom: form.prenom.trim(),
+        dob: form.dob, tel: normalizePhone(form.tel), par: parishId, cebId: resolvedCeb.id,
+        sexe: form.sexe, statut: "soumis",
+        transport: item.transport === "bus" ? "bus" : form.transport,
+        paiement: form.mode, at: new Date().toISOString(), uid: user.id,
+        email: form.email.trim().toLowerCase(), loc: form.address.trim(),
+        wa: form.whatsapp ? normalizePhone(form.whatsapp) : undefined,
+        ceb: resolvedCeb.nom,
+        groupe: form.group.trim() || undefined, heb: form.hebergement, repas: form.repas, mob: form.mobility,
+        allerg: form.allergies.trim() || undefined, trait: form.treatment.trim() || undefined,
+        cu: form.emergency.trim(), cutel: normalizePhone(form.emergencyPhone), cu2: form.emergencySecond.trim() || undefined,
+        piece: form.piece || undefined, piecen: form.pieceNumber.trim() || undefined, photo: form.photo || undefined,
+        ...(age !== null && age < 18 ? { tut: { nom: form.guardian.trim(), tel: normalizePhone(form.guardianPhone), lien: form.guardianRelation, consent: form.consent, sign: form.guardianSignature.trim(), acc: form.accompanying.trim(), accTel: normalizePhone(form.accompanyingPhone) } } : {}),
+        ...(price > 0 && form.mode !== "especes" ? { dpay: { mode: form.mode === "orange_money" ? "orange_money" as const : "wave" as const, ref: form.reference.trim(), payer: normalizePhone(form.payerNumber), amount: price, numberId: selectedNumber?.id || 0, number: selectedNumber?.num || "", date: new Date().toISOString(), status: "pend" as const } } : {}),
+      };
+      pendingRecord = record;
       const { error } = await supabaseClient.from("pilgrims").insert(recordPayload(record));
       if (error) throw error;
       setRecords((current) => [...current.filter((saved) => saved.code !== record.code), { ...record, remoteSync: "sent" }]);
       setCreated({ ...record, remoteSync: "sent" });
       setOfflineRecord(null);
       clearDraft();
-      setNotice({ kind: "ok", text: "Inscription transmise ? Supabase. Conservez votre code pour le suivi." });
+      setNotice({ kind: "ok", text: "Inscription transmise à Supabase. Conservez votre code pour le suivi." });
     } catch (error) {
-      setOfflineRecord(record);
-      setNotice({ kind: "error", text: error instanceof Error ? `Supabase n?a pas accept? l?inscription : ${error.message}. Le dossier n?est pas encore sauvegard?.` : "Supabase n?a pas accept? l?inscription." });
+      if (pendingRecord) setOfflineRecord(pendingRecord);
+      setNotice({ kind: "error", text: error instanceof Error ? `Supabase n’a pas accepté l’inscription : ${error.message}. Le dossier n’est pas encore sauvegardé.` : "Supabase n’a pas accepté l’inscription." });
     } finally { setBusy(false); }
   }
 
@@ -898,7 +900,7 @@ export function RegistrationPage() {
     setCreated(localRecord);
     setOfflineRecord(null);
     clearDraft();
-    setNotice({ kind: "info", text: "Le dossier est conserv? sur cet appareil, mais n?a pas ?t? transmis ? Supabase." });
+    setNotice({ kind: "info", text: "Le dossier est conservé sur cet appareil, mais n’a pas été transmis à Supabase." });
   }
 
   async function prepareOfflineMessage() {
@@ -907,25 +909,25 @@ export function RegistrationPage() {
     let binary = ""; bytes.forEach((byte) => { binary += String.fromCharCode(byte); });
     const message = `POPDIG1:${btoa(binary)}`;
     setOfflineMessage(message);
-    try { await navigator.clipboard.writeText(message); setNotice({ kind: "ok", text: "Message d?change copi?. Envoyez-le ? votre responsable paroissial." }); }
-    catch (error) { setNotice({ kind: "info", text: error instanceof Error ? `S?lectionnez puis copiez le message ci-dessous : ${error.message}` : "S?lectionnez puis copiez le message ci-dessous." }); }
+    try { await navigator.clipboard.writeText(message); setNotice({ kind: "ok", text: "Message d’échange copié. Envoyez-le à votre responsable paroissial." }); }
+    catch (error) { setNotice({ kind: "info", text: error instanceof Error ? `Sélectionnez puis copiez le message ci-dessous : ${error.message}` : "Sélectionnez puis copiez le message ci-dessous." }); }
   }
 
   if (created) {
     return (
       <div className="react-page react-content">
         <Card className="react-success-card">
-          <span className="react-success-icon">?</span>
-          <h1>Inscription enregistr?e</h1>
-          <p>{created.remoteSync === "sent" ? "Votre dossier a ?t? envoy? au serveur Supabase." : "Dossier conserv? uniquement sur cet appareil; il reste ? transmettre ? Supabase."}</p>
+          <span className="react-success-icon">✓</span>
+          <h1>Inscription enregistrée</h1>
+          <p>{created.remoteSync === "sent" ? "Votre dossier a été envoyé au serveur Supabase." : "Dossier conservé uniquement sur cet appareil ; il reste à transmettre à Supabase."}</p>
           <div className="react-code">{created.code}</div>
-          <p className="mu">Conservez ce code et le t?l?phone fourni pour consulter votre dossier.</p>
+          <p className="mu">Conservez ce code et le téléphone fourni pour consulter votre dossier.</p>
           <div className="react-actions">
             <button className="btn" onClick={() => navigate(`/suivi?code=${encodeURIComponent(created.code)}`)}>Suivre mon inscription</button>
-            {created.remoteSync === "pending" && <button className="btn sec" onClick={() => void prepareOfflineMessage()}>Pr?parer un message pour mon responsable</button>}
+            {created.remoteSync === "pending" && <button className="btn sec" onClick={() => void prepareOfflineMessage()}>Préparer un message pour mon responsable</button>}
             <button className="btn sec" onClick={() => { setCreated(null); setStep(0); }}>Nouvelle inscription</button>
           </div>
-          {offlineMessage && <label className="react-form">Message d?change<textarea rows={4} readOnly value={offlineMessage} onFocus={(event) => event.target.select()} /></label>}
+          {offlineMessage && <label className="react-form">Message d’échange<textarea rows={4} readOnly value={offlineMessage} onFocus={(event) => event.target.select()} /></label>}
         </Card>
       </div>
     );
@@ -934,64 +936,72 @@ export function RegistrationPage() {
   if (!hasPublishedEdition || !publishedEdition) {
     return (
       <div className="react-page react-content">
-        <PageTitle eyebrow="INSCRIPTION" title="Inscription non ouverte" detail="L?acc?s au formulaire d?pend de l?dition publi?e par l?administrateur." />
-        <Card><h2>Aucun p?lerinage n?est encore d?fini</h2><p className="mu">Un administrateur doit choisir et publier un p?lerinage et son ?dition avant que les comptes p?lerins puissent s'inscrire.</p><button className="btn sec" onClick={() => navigate("/")}>Retour ? l?accueil</button></Card>
+        <PageTitle eyebrow="INSCRIPTION" title="Inscription non ouverte" detail="L’accès au formulaire dépend de l’édition publiée par l’administrateur." />
+        <Card><h2>Aucun pèlerinage n’est encore défini</h2><p className="mu">Un administrateur doit choisir et publier un pèlerinage et son édition avant que les comptes pèlerins puissent s’inscrire.</p><button className="btn sec" onClick={() => navigate("/")}>Retour à l’accueil</button></Card>
       </div>
     );
   }
 
   return (
     <div className="react-page react-content">
-      <PageTitle eyebrow="FORMULAIRE D?INSCRIPTION" title="Pr?parer votre p?lerinage" detail="Parcours guid?, ?tape par ?tape. Votre brouillon'est enregistr? automatiquement sur cet appareil." />
+      <PageTitle eyebrow="FORMULAIRE D’INSCRIPTION" title="Préparer votre pèlerinage" detail="Parcours guidé, étape par étape. Votre brouillon est enregistré automatiquement sur cet appareil." />
       <Card className="react-form-card">
-        <div className="chip">{item.icon} <b>{item.name}</b> ? ?dition {year}</div>
+        <div className="chip">{item.icon} <b>{item.name}</b> · Édition {year}</div>
         <div className="react-steps-bar" aria-label="Progression de l'inscription">
           {steps.map((s, i) => <div key={s.k} className={`react-step-pill ${i === pos ? "active" : i < pos ? "done" : ""}`}>{i + 1}. {s.t}</div>)}
         </div>
-        <p className="mu">?tape {pos + 1} sur {steps.length}</p>
+        <p className="mu">Étape {pos + 1} sur {steps.length}</p>
         <NoticeBox notice={notice} />
         {!admission.open && <NoticeBox notice={{ kind: "error", text: admission.message }} />}
         <form className="react-form" onSubmit={(event) => void submit(event)}>
           {steps[pos].k === "id" && <>
             <div className="react-form-row">
-              <label>Pr?nom *<input autoComplete="given-name" required value={form.prenom} onChange={(event) => update("prenom", event.target.value)} /></label>
+              <label>Prénom *<input autoComplete="given-name" required value={form.prenom} onChange={(event) => update("prenom", event.target.value)} /></label>
               <label>Nom *<input autoComplete="family-name" required value={form.nom} onChange={(event) => update("nom", event.target.value)} /></label>
             </div>
             <div className="react-form-row">
               <label>Date de naissance *<input type="date" required value={form.dob} onChange={(event) => update("dob", event.target.value)} /></label>
-              <label>Sexe<select value={form.sexe} onChange={(event) => update("sexe", event.target.value)}><option value="">Non pr?cis?</option><option value="F">F?minin</option><option value="M">Masculin</option></select></label>
+              <label>Sexe<select value={form.sexe} onChange={(event) => update("sexe", event.target.value)}><option value="">Non précisé</option><option value="F">Féminin</option><option value="M">Masculin</option></select></label>
             </div>
-            {age !== null && <p className="mu">?ge ? l'?dition {year} : {age} ans</p>}
+            {age !== null && <p className="mu">Âge à l’édition {year} : {age} ans</p>}
             <div className="react-form-row">
-              <label>T?l?phone *<input type="tel" autoComplete="tel" required value={form.tel} onChange={(event) => update("tel", event.target.value)} placeholder="77 123 45 67" /></label>
+              <label>Téléphone *<input type="tel" autoComplete="tel" required value={form.tel} onChange={(event) => update("tel", event.target.value)} placeholder="77 123 45 67" /></label>
               <label>E-mail<input type="email" autoComplete="email" value={form.email} onChange={(event) => update("email", event.target.value)} /></label>
             </div>
             <label>WhatsApp (facultatif)<input type="tel" value={form.whatsapp} onChange={(event) => update("whatsapp", event.target.value)} /></label>
           </>}
 
           {steps[pos].k === "par" && <>
-            <label>Paroisse *<select required value={form.parish} onChange={(event) => setForm((current) => ({ ...current, parish: event.target.value, ceb: "", cebId: "" }))}><option value="">Choisir une paroisse</option>{PARISHES.map((parish) => <option key={parish.id} value={parish.id}>{parish.name} ? {parish.locality}</option>)}</select></label>
+            <label>Paroisse *<select required value={form.parish} onChange={(event) => setForm((current) => ({ ...current, parish: event.target.value, ceb: "", cebId: "" }))}><option value="">Choisir une paroisse</option>{PARISHES.map((parish) => <option key={parish.id} value={parish.id}>{parish.name} — {parish.locality}</option>)}</select></label>
             <label>Quartier ou adresse<input value={form.address} onChange={(event) => update("address", event.target.value)} /></label>
-            {pilgrimage === "POPENGUINE" && <label>Doyenn?
+            {pilgrimage === "POPENGUINE" && <label>Doyenné
               <select value={form.deanery} onChange={(event) => update("deanery", event.target.value)}>
                 <option value="">Choisir</option>{Array.from(new Set(PARISHES.map((parish) => parish.deanery))).map((deanery) => <option key={deanery}>{deanery}</option>)}
               </select>
             </label>}
             <label>CEB *
-              <select required disabled={!form.parish || cebLoading || !cebs.length} value={form.cebId} onChange={(event) => {
-                const selected = cebs.find((ceb) => ceb.id === Number(event.target.value));
-                setForm((current) => ({ ...current, cebId: event.target.value, ceb: selected?.nom || "" }));
-              }}>
-                <option value="">{cebLoading ? "Chargement des CEB?" : "Choisir une CEB active"}</option>
-                {cebs.map((ceb) => <option key={ceb.id} value={ceb.id}>{ceb.nom}</option>)}
-              </select>
+              <input
+                type="text"
+                required
+                list="legacy-reg-ceb-suggestions"
+                value={form.ceb}
+                onChange={(event) => {
+                  const val = event.target.value;
+                  const matched = cebs.find((ceb) => ceb.nom.trim().toLowerCase() === val.trim().toLowerCase());
+                  setForm((current) => ({ ...current, ceb: val, cebId: matched ? String(matched.id) : "" }));
+                }}
+                placeholder="Saisissez votre CEB (ex : Saint Michel)"
+              />
+              <datalist id="legacy-reg-ceb-suggestions">
+                {cebs.map((ceb) => <option key={ceb.id} value={ceb.nom} />)}
+              </datalist>
             </label>
+            {cebLoading && <p className="mu">Chargement des suggestions de CEB…</p>}
             {cebError && <p className="react-notice error" role="alert">{cebError}</p>}
-            {form.parish && !cebLoading && !cebError && !cebs.length && <p className="react-notice info" role="status">Aucune CEB active n'est encore d?finie pour cette paroisse. Contactez l'administrateur.</p>}
             <label>Groupe, mouvement ou association (facultatif)<input value={form.group} onChange={(event) => update("group", event.target.value)} /></label>
             <div className="react-form-row">
               <label>Nom du contact d'urgence *<input required value={form.emergency} onChange={(event) => update("emergency", event.target.value)} /></label>
-              <label>T?l?phone d'urgence *<input type="tel" required value={form.emergencyPhone} onChange={(event) => update("emergencyPhone", event.target.value)} placeholder="77 123 45 67" /></label>
+              <label>Téléphone d'urgence *<input type="tel" required value={form.emergencyPhone} onChange={(event) => update("emergencyPhone", event.target.value)} placeholder="77 123 45 67" /></label>
             </div>
             <label>Second contact d'urgence (facultatif)<input value={form.emergencySecond} onChange={(event) => update("emergencySecond", event.target.value)} /></label>
           </>}
@@ -999,11 +1009,11 @@ export function RegistrationPage() {
           {steps[pos].k === "tr" && <>
             <h3>Transport et besoins</h3>
             {item.transport !== "bus" && <label>Transport<select value={form.transport} onChange={(event) => update("transport", event.target.value)}><option value="bus">Bus</option><option value="bateau">Bateau</option></select></label>}
-            {item.transport === "bus" && <p className="mu">Transport : bus (impos? pour ce p?lerinage).</p>}
+            {item.transport === "bus" && <p className="mu">Transport : bus (imposé pour ce pèlerinage).</p>}
             <div className="react-check-list">
-              <label className="react-check"><input type="checkbox" checked={form.hebergement} onChange={(event) => update("hebergement", event.target.checked)} /> J?ai besoin d?h?bergement</label>
-              <label className="react-check"><input type="checkbox" checked={form.repas} onChange={(event) => update("repas", event.target.checked)} /> J?ai besoin de repas</label>
-              <label className="react-check"><input type="checkbox" checked={form.mobility} onChange={(event) => update("mobility", event.target.checked)} /> Je demande une assistance ? la mobilit?</label>
+              <label className="react-check"><input type="checkbox" checked={form.hebergement} onChange={(event) => update("hebergement", event.target.checked)} /> J’ai besoin d’hébergement</label>
+              <label className="react-check"><input type="checkbox" checked={form.repas} onChange={(event) => update("repas", event.target.checked)} /> J’ai besoin de repas</label>
+              <label className="react-check"><input type="checkbox" checked={form.mobility} onChange={(event) => update("mobility", event.target.checked)} /> Je demande une assistance à la mobilité</label>
             </div>
             <div className="react-form-row">
               <label>Allergies (facultatif)<input value={form.allergies} onChange={(event) => update("allergies", event.target.value)} /></label>
@@ -1014,55 +1024,55 @@ export function RegistrationPage() {
           {steps[pos].k === "auth" && <>
             <div className="react-subsection">
               <h3>Autorisation parentale</h3>
-              <p className="mu">Pour les mineurs, l?autorisation du parent ou tuteur est obligatoire. Une fiche d?autorisation en PDF sera disponible apr?s l?inscription.</p>
-              <label>Nom du parent ou repr?sentant l?gal *<input required value={form.guardian} onChange={(event) => update("guardian", event.target.value)} /></label>
-              <label>T?l?phone du repr?sentant l?gal *<input type="tel" required value={form.guardianPhone} onChange={(event) => update("guardianPhone", event.target.value)} /></label>
-              <label>Lien avec le p?lerin<select required value={form.guardianRelation} onChange={(event) => update("guardianRelation", event.target.value)}><option value="">Choisir</option><option value="pere">P?re</option><option value="mere">M?re</option><option value="tuteur">Tuteur l?gal</option><option value="autre">Autre repr?sentant l?gal</option></select></label>
+              <p className="mu">Pour les mineurs, l’autorisation du parent ou tuteur est obligatoire. Une fiche d’autorisation en PDF sera disponible après l’inscription.</p>
+              <label>Nom du parent ou représentant légal *<input required value={form.guardian} onChange={(event) => update("guardian", event.target.value)} /></label>
+              <label>Téléphone du représentant légal *<input type="tel" required value={form.guardianPhone} onChange={(event) => update("guardianPhone", event.target.value)} /></label>
+              <label>Lien avec le pèlerin<select required value={form.guardianRelation} onChange={(event) => update("guardianRelation", event.target.value)}><option value="">Choisir</option><option value="pere">Père</option><option value="mere">Mère</option><option value="tuteur">Tuteur légal</option><option value="autre">Autre représentant légal</option></select></label>
               {(age ?? 99) < 12 && <div className="react-form-row">
                 <label>Adulte accompagnateur *<input required value={form.accompanying} onChange={(event) => update("accompanying", event.target.value)} /></label>
-                <label>T?l?phone de l?accompagnateur *<input required type="tel" value={form.accompanyingPhone} onChange={(event) => update("accompanyingPhone", event.target.value)} /></label>
+                <label>Téléphone de l’accompagnateur *<input required type="tel" value={form.accompanyingPhone} onChange={(event) => update("accompanyingPhone", event.target.value)} /></label>
               </div>}
-              <label className="react-check"><input type="checkbox" checked={form.consent} onChange={(event) => update("consent", event.target.checked)} /> J?autorise la participation au p?lerinage.</label>
-              <label>Signature ?lectronique (saisissez le nom du repr?sentant l?gal) *<input required value={form.guardianSignature} onChange={(event) => update("guardianSignature", event.target.value)} /></label>
+              <label className="react-check"><input type="checkbox" checked={form.consent} onChange={(event) => update("consent", event.target.checked)} /> J’autorise la participation au pèlerinage.</label>
+              <label>Signature électronique (saisissez le nom du représentant légal) *<input required value={form.guardianSignature} onChange={(event) => update("guardianSignature", event.target.value)} /></label>
             </div>
           </>}
 
           {steps[pos].k === "photo" && <>
-            {requiredPhoto && <label>Photo pour le badge *<input type="file" accept="image/*" capture="user" onChange={(event) => void choosePhoto(event.target.files?.[0])} />{form.photo && <img className="react-photo-preview" src={form.photo} alt="Aper?u de la photo d?inscription" />}</label>}
+            {requiredPhoto && <label>Photo pour le badge *<input type="file" accept="image/*" capture="user" onChange={(event) => void choosePhoto(event.target.files?.[0])} />{form.photo && <img className="react-photo-preview" src={form.photo} alt="Aperçu de la photo d’inscription" />}</label>}
             <div className="react-form-row">
-              <label>Pi?ce d?identit? {identityRequired ? "*" : "(facultatif)"}<select required={identityRequired} value={form.piece} onChange={(event) => update("piece", event.target.value)}><option value="">Choisir un document</option><option value="cni">Carte nationale d?identit?</option><option value="passeport">Passeport</option><option value="autre">Autre</option></select></label>
-              <label>Num?ro de pi?ce {identityRequired ? "*" : "(facultatif)"}<input required={identityRequired} value={form.pieceNumber} onChange={(event) => update("pieceNumber", event.target.value)} /></label>
+              <label>Pièce d’identité {identityRequired ? "*" : "(facultatif)"}<select required={identityRequired} value={form.piece} onChange={(event) => update("piece", event.target.value)}><option value="">Choisir un document</option><option value="cni">Carte nationale d’identité</option><option value="passeport">Passeport</option><option value="autre">Autre</option></select></label>
+              <label>Numéro de pièce {identityRequired ? "*" : "(facultatif)"}<input required={identityRequired} value={form.pieceNumber} onChange={(event) => update("pieceNumber", event.target.value)} /></label>
             </div>
-            {identityRequired && <p className="mu">La pi?ce d?identit? est obligatoire pour le transport en bateau (Popenguine).</p>}
+            {identityRequired && <p className="mu">La pièce d’identité est obligatoire pour le transport en bateau (Popenguine).</p>}
           </>}
 
           {steps[pos].k === "pay" && <>
             {price > 0 && <div className="react-subsection">
               <h3>Paiement</h3>
-              <p>Montant calcul? : <b>{formatMoney(price)}</b></p>
-              <label>Moyen de paiement<select value={form.mode} onChange={(event) => changePaymentMode(event.target.value)}><option value="especes">Esp?ces / aupr?s de la paroisse</option><option value="wave" disabled={!meta.pn.some((number) => number.op === "wave" && number.num && !number.manual)}>Wave</option><option value="orange_money" disabled={!meta.pn.some((number) => number.op === "orange_money" && number.num && !number.manual)}>Orange Money</option></select></label>
+              <p>Montant calculé : <b>{formatMoney(price)}</b></p>
+              <label>Moyen de paiement<select value={form.mode} onChange={(event) => changePaymentMode(event.target.value)}><option value="especes">Espèces / auprès de la paroisse</option><option value="wave" disabled={!meta.pn.some((number) => number.op === "wave" && number.num && !number.manual)}>Wave</option><option value="orange_money" disabled={!meta.pn.some((number) => number.op === "orange_money" && number.num && !number.manual)}>Orange Money</option></select></label>
               {form.mode !== "especes" && <>
                 <div className="react-payment-number">
                   {availablePaymentNumbers.length > 0 ? <>
-                    <label>Num?ro b?n?ficiaire<select value={form.numberId} onChange={(event) => update("numberId", event.target.value)}>{availablePaymentNumbers.map((number) => <option key={number.id} value={number.id}>{formatPhone(number.num)}{number.label ? ` ? ${number.label}` : ""}</option>)}</select></label>
-                    <p>Envoyez <b>{formatMoney(price)}</b> au num?ro s?lectionn? via {form.mode === "wave" ? "Wave" : "Orange Money"}.</p>
-                  </> : <p>Aucun num?ro {form.mode === "wave" ? "Wave" : "Orange Money"} n?est actuellement disponible.</p>}
+                    <label>Numéro bénéficiaire<select value={form.numberId} onChange={(event) => update("numberId", event.target.value)}>{availablePaymentNumbers.map((number) => <option key={number.id} value={number.id}>{formatPhone(number.num)}{number.label ? ` · ${number.label}` : ""}</option>)}</select></label>
+                    <p>Envoyez <b>{formatMoney(price)}</b> au numéro sélectionné via {form.mode === "wave" ? "Wave" : "Orange Money"}.</p>
+                  </> : <p>Aucun numéro {form.mode === "wave" ? "Wave" : "Orange Money"} n’est actuellement disponible.</p>}
                 </div>
-                <label>Num?ro utilis? pour le paiement *<input type="tel" required value={form.payerNumber} onChange={(event) => update("payerNumber", event.target.value)} /></label>
-                <label>R?f?rence de transaction *<input required value={form.reference} onChange={(event) => update("reference", event.target.value)} /></label>
+                <label>Numéro utilisé pour le paiement *<input type="tel" required value={form.payerNumber} onChange={(event) => update("payerNumber", event.target.value)} /></label>
+                <label>Référence de transaction *<input required value={form.reference} onChange={(event) => update("reference", event.target.value)} /></label>
               </>}
-              <p className="mu">Le paiement mobile reste en attente de v?rification / rapprochement par un responsable.</p>
+              <p className="mu">Le paiement mobile reste en attente de vérification / rapprochement par un responsable.</p>
             </div>}
-            {price <= 0 && <p className="mu">Aucun tarif configur? pour cette ?dition. Vous pouvez confirmer l?inscription.</p>}
-            <div className="react-subsection"><h3>Confirmation</h3><p className="mu">V?rifiez vos informations puis confirmez. En cas de coupure, votre brouillon reste enregistr? sur cet appareil.</p></div>
+            {price <= 0 && <p className="mu">Aucun tarif configuré pour cette édition. Vous pouvez confirmer l’inscription.</p>}
+            <div className="react-subsection"><h3>Confirmation</h3><p className="mu">Vérifiez vos informations puis confirmez. En cas de coupure, votre brouillon reste enregistré sur cet appareil.</p></div>
           </>}
 
           <div className="react-actions">
-            {pos > 0 && <button type="button" className="btn sec" onClick={prevStep}>? ?tape pr?c?dente</button>}
-            {pos < steps.length - 1 && <button type="button" className="btn" onClick={nextStep}>?tape suivante ?</button>}
-            {pos === steps.length - 1 && <button className="btn" disabled={busy || !admission.open}>{busy ? "Envoi en cours?" : "Confirmer l?inscription"}</button>}
-            <button type="button" className="btn sec" onClick={() => { writeDraft({ step, form }); setNotice({kind:"ok",text:"Brouillon sauvegard? sur cet appareil."}); }}>Sauvegarder le brouillon</button>
-            <button type="button" className="btn sec" onClick={() => { clearDraft(); setStep(0); setNotice({kind:"info",text:"Brouillon effac? sur cet appareil."}); }}>Effacer le brouillon</button>
+            {pos > 0 && <button type="button" className="btn sec" onClick={prevStep}>← Étape précédente</button>}
+            {pos < steps.length - 1 && <button type="button" className="btn" onClick={nextStep}>Étape suivante →</button>}
+            {pos === steps.length - 1 && <button className="btn" disabled={busy || !admission.open}>{busy ? "Envoi en cours…" : "Confirmer l’inscription"}</button>}
+            <button type="button" className="btn sec" onClick={() => { writeDraft({ step, form }); setNotice({kind:"ok",text:"Brouillon sauvegardé sur cet appareil."}); }}>Sauvegarder le brouillon</button>
+            <button type="button" className="btn sec" onClick={() => { clearDraft(); setStep(0); setNotice({kind:"info",text:"Brouillon effacé sur cet appareil."}); }}>Effacer le brouillon</button>
           </div>
           {offlineRecord && <button type="button" className="btn sec react-full" onClick={saveOffline}>Conserver ce dossier uniquement sur cet appareil</button>}
         </form>
@@ -1479,9 +1489,9 @@ export function AdminHomePage() {
       </Card>
       <div className="react-grid">
         <AdminShortcut href="/admin/inscriptions" icon="📋" title="Inscriptions" detail="Consulter, rechercher et traiter les dossiers." />
-        <AdminShortcut href="/admin/badges" icon="?" title="Badges" detail="Aper?u et impression des badges (lot A4)." />
+        <AdminShortcut href="/admin/badges" icon="🪪" title="Badges" detail="Aperçu et impression des badges (lot A4)." />
         {user?.role !== "paroisse" && <AdminShortcut href="/admin/paiements" icon="💳" title="Paiements" detail="Suivre les déclarations et règlements." />}
-        <AdminShortcut href="/admin/documents" icon="?" title="Documents" detail="Exporter les listes (PDF, Word, CSV)." />
+        <AdminShortcut href="/admin/documents" icon="📄" title="Documents" detail="Exporter les listes (PDF, Word, CSV)." />
         <AdminShortcut href="/admin/statistiques" icon="📊" title="Statistiques" detail="Suivre la répartition des dossiers." />
         {user?.role === "admin" && <AdminShortcut href="/admin/structure" icon="⛪" title="Structures" detail="Voir les paroisses, doyennés et CEB." />}
         <AdminShortcut href="/admin/transport" icon="🚌" title="Transport" detail="Préparer les listes logistiques." />
@@ -1715,10 +1725,10 @@ export function AdminPilgrimageAvailabilityPage() {
                   <p className="mu">{item.place}</p>
                   <p className="mu">
                     {isPublished
-                      ? `Publi? ? ?dition ${published.ed} ? inscriptions ${(availabilityByPilgrimage[pilgrimage] ?? meta.open !== false) ? "ouvertes" : "ferm?es"}`
+                      ? `Publié · Édition ${published.ed} · inscriptions ${(availabilityByPilgrimage[pilgrimage] ?? meta.open !== false) ? "ouvertes" : "fermées"}`
                       : years.length
-                      ? `?dition(s) configur?e(s) : ${years.join(", ")} ? non publi?e`
-                      : "Aucune ?dition configur?e"}
+                      ? `Édition(s) configurée(s) : ${years.join(", ")} · non publiée`
+                      : "Aucune édition configurée"}
                   </p>
                 </div>
               </div>
@@ -2060,7 +2070,7 @@ export function AdminPaymentsPage() {
                   pnlast[op] = nextNumber.id;
                   pnlog.push({ d: now, op, from: active.id, to: nextNumber.id, why: `Plafond atteint (${received}/${active.cap} FCFA)` });
                 } else if (!pnlog.some((l) => l.from === active.id && String(l.why).startsWith("Plafond atteint"))) {
-                  pnlog.push({ d: now, op, from: active.id, to: null, why: `Plafond atteint (${received}/${active.cap} FCFA) ? aucun num?ro de secours` });
+                  pnlog.push({ d: now, op, from: active.id, to: null, why: `Plafond atteint (${received}/${active.cap} FCFA) — aucun numéro de secours` });
                 }
               }
             }
@@ -2210,18 +2220,18 @@ export function AdminPaymentsPage() {
             </div>
           </div>;
         })}
-        {!journal.length && <p className="mu">Aucune ?criture comptable charg?e dans ce p?rim?tre.</p>}
+        {!journal.length && <p className="mu">Aucune écriture comptable chargée dans ce périmètre.</p>}
       </Card>
       <Card>
-        <h2>Num?ros de paiement & basculement automatique</h2>
-        <p className="mu">4 num?ros configurables (2 Orange Money, 2 Wave). Bascule automatique vers le num?ro de secours quand le plafond est atteint (tra?able).</p>
+        <h2>Numéros de paiement &amp; basculement automatique</h2>
+        <p className="mu">4 numéros configurables (2 Orange Money, 2 Wave). Bascule automatique vers le numéro de secours quand le plafond est atteint (traçable).</p>
         <div className="react-list">
           {meta.pn.map((n) => {
             const received = meta.pay.filter((p) => p.nid === n.id && !p.ann).reduce((sum, p) => sum + (Number(p.montant) || 0), 0);
             const active = !n.manual && Boolean(n.num);
             return <div className="react-admin-row" key={n.id}>
-              <div><b>{n.op === "wave" ? "Wave" : "Orange Money"} ? Num?ro {n.slot}</b><p className="mu">{formatPhone(n.num) || "Non configur?"}{n.label ? ` ? ${n.label}` : ""}{n.cap ? ` ? Plafond ${formatMoney(n.cap)}` : ""}</p></div>
-              <span className="mu">Re?u {formatMoney(received)}</span>
+              <div><b>{n.op === "wave" ? "Wave" : "Orange Money"} · Numéro {n.slot}</b><p className="mu">{formatPhone(n.num) || "Non configuré"}{n.label ? ` · ${n.label}` : ""}{n.cap ? ` · Plafond ${formatMoney(n.cap)}` : ""}</p></div>
+              <span className="mu">Reçu {formatMoney(received)}</span>
               <b>{active ? "Actif" : "Inactif/secours"}</b>
             </div>;
           })}
@@ -2229,13 +2239,13 @@ export function AdminPaymentsPage() {
       </Card>
       <Card>
         <h2>Journal de basculement</h2>
-        {!(meta.pnlog || []).length && <p className="mu">Aucun basculement enregistr?.</p>}
+        {!(meta.pnlog || []).length && <p className="mu">Aucun basculement enregistré.</p>}
         {(meta.pnlog || []).slice().reverse().map((log, index) => {
           const from = meta.pn.find((n) => n.id === log.from);
           const to = meta.pn.find((n) => n.id === log.to);
           return <div className="react-admin-row" key={`${log.d}-${index}`}>
             <div><b>{log.op === "wave" ? "Wave" : "Orange Money"}</b><p className="mu">{new Date(log.d).toLocaleString("fr-FR")}</p></div>
-            <span className="mu">{from ? formatPhone(from.num) : "?"} ? {to ? formatPhone(to.num) : "Aucun secours"}</span>
+            <span className="mu">{from ? formatPhone(from.num) : "—"} → {to ? formatPhone(to.num) : "Aucun secours"}</span>
             <span className="mu">{log.why}</span>
           </div>;
         })}
@@ -2821,11 +2831,11 @@ export function AdminSettingsPage() {
       <PageTitle eyebrow="CONFIGURATION" title="Réglages de l’édition" detail="Les paramètres sont publiés et sauvegardés dans Supabase après synchronisation." />
       <NoticeBox notice={notice} />
             <Card>
-        <h2>Mode d?mo (donn?es fictives)</h2>
-        <p className="mu">Permet de tester l'application sans Supabase avec des inscriptions d'exemple. Aucune donn?e r?elle n'est envoy?e.</p>
+        <h2>Mode démo (données fictives)</h2>
+        <p className="mu">Permet de tester l'application sans Supabase avec des inscriptions d'exemple. Aucune donnée réelle n’est envoyée.</p>
         <div className="react-actions">
-          {!demoMode ? <button className="btn" onClick={enableDemoMode}>Activer le mode d?mo</button> : <button className="btn sec" onClick={disableDemoMode}>D?sactiver le mode d?mo</button>}
-          <span className={`react-status ${demoMode ? "react-status-ok" : "react-status-warn"}`}>{demoMode ? "Mode d?mo actif" : "Mode d?mo inactif"}</span>
+          {!demoMode ? <button className="btn" onClick={enableDemoMode}>Activer le mode démo</button> : <button className="btn sec" onClick={disableDemoMode}>Désactiver le mode démo</button>}
+          <span className={`react-status ${demoMode ? "react-status-ok" : "react-status-warn"}`}>{demoMode ? "Mode démo actif" : "Mode démo inactif"}</span>
         </div>
       </Card>
 <Card>
@@ -2912,7 +2922,7 @@ export function AdminBadgesPage() {
   );
 
   async function downloadAll() {
-    if (!filtered.length) { setNotice({ kind: "info", text: "Aucun badge ? g?n?rer." }); return; }
+    if (!filtered.length) { setNotice({ kind: "info", text: "Aucun badge à générer." }); return; }
     try {
       const { jsPDF } = await import("jspdf");
       const doc = new jsPDF(); // A4 portrait, 4 badges per page (2x2)
@@ -2926,27 +2936,27 @@ export function AdminBadgesPage() {
         await buildBadgePdfRecord(doc, filtered[i], x, y, 91, 61);
       }
       doc.save(`badges-${new Date().toISOString().slice(0,10)}.pdf`);
-      setNotice({ kind: "ok", text: `${filtered.length} badge(s) g?n?r?s (4 par page A4).` });
+      setNotice({ kind: "ok", text: `${filtered.length} badge(s) générés (4 par page A4).` });
     } catch (error) {
-      setNotice({ kind: "error", text: error instanceof Error ? `G?n?ration impossible : ${error.message}` : "G?n?ration impossible." });
+      setNotice({ kind: "error", text: error instanceof Error ? `Génération impossible : ${error.message}` : "Génération impossible." });
     }
   }
 
   return (
     <div className="react-page react-content">
-      <PageTitle eyebrow="BADGES" title="Badges des p?lerins" detail="Aper?u des badges, t?l?chargement individuel ou par lot (4 badges par page A4)." />
+      <PageTitle eyebrow="BADGES" title="Badges des pèlerins" detail="Aperçu des badges, téléchargement individuel ou par lot (4 badges par page A4)." />
       <Card>
         <NoticeBox notice={notice} />
         <div className="react-form-row">
-          <label>P?lerinage<select value={pilgrimage} onChange={(e)=>{setPilgrimage(e.target.value); setEdition("");}}><option value="">Tous</option>{Object.values(PILGRIMAGES).map((it)=><option key={it.code} value={it.code}>{it.shortName}</option>)}</select></label>
-          <label>?dition<select value={edition} onChange={(e)=>setEdition(e.target.value)}><option value="">Toutes</option>{editions.map((y)=><option key={y} value={y}>{y}</option>)}</select></label>
+          <label>Pèlerinage<select value={pilgrimage} onChange={(e)=>{setPilgrimage(e.target.value); setEdition("");}}><option value="">Tous</option>{Object.values(PILGRIMAGES).map((it)=><option key={it.code} value={it.code}>{it.shortName}</option>)}</select></label>
+          <label>Édition<select value={edition} onChange={(e)=>setEdition(e.target.value)}><option value="">Toutes</option>{editions.map((y)=><option key={y} value={y}>{y}</option>)}</select></label>
         </div>
-        <label>Recherche<input value={q} onChange={(e)=>setQ(e.target.value)} placeholder="Nom, code, t?l?phone" /></label>
-        <p className="mu">{filtered.length} badge(s) pr?ts.</p>
-        <div className="react-actions"><button className="btn" onClick={() => void downloadAll()}>T?l?charger tous les badges (A4, 4 par page)</button></div>
+        <label>Recherche<input value={q} onChange={(e)=>setQ(e.target.value)} placeholder="Nom, code, téléphone" /></label>
+        <p className="mu">{filtered.length} badge(s) prêts.</p>
+        <div className="react-actions"><button className="btn" onClick={() => void downloadAll()}>Télécharger tous les badges (A4, 4 par page)</button></div>
       </Card>
       {filtered.map((record) => <BadgeCard key={record.code} record={record} />)}
-      {!filtered.length && <Card><p className="mu">Aucun p?lerin pour ces filtres.</p></Card>}
+      {!filtered.length && <Card><p className="mu">Aucun pèlerin pour ces filtres.</p></Card>}
     </div>
   );
 }
@@ -3141,15 +3151,15 @@ export function AdminAnalyticsPage() {
 
   const statusCounts: Array<[string, number]> = [
     ["En attente", scoped.filter((record) => ["soumis", "a_corriger", "verifie_ceb", "en_attente"].includes(canonicalStatus(record.statut))).length],
-    ["Valid?es", scoped.filter((record) => canonicalStatus(record.statut) === "valide").length],
-    ["Annul?es", scoped.filter((record) => isCancelled(record.statut)).length],
+    ["Validées", scoped.filter((record) => canonicalStatus(record.statut) === "valide").length],
+    ["Annulées", scoped.filter((record) => isCancelled(record.statut)).length],
   ];
   const pilgrimageCounts = Object.values(PILGRIMAGES).map((pilgrimage) => [
     pilgrimage.shortName,
     scoped.filter((record) => record.pel === pilgrimage.code).length,
   ] as [string, number]);
   const parishCounts = Array.from(active.reduce((map, record) => {
-    const label = PARISHES.find((parish) => parish.id === record.par)?.name || "Paroisse non d?finie";
+    const label = PARISHES.find((parish) => parish.id === record.par)?.name || "Paroisse non définie";
     map.set(label, (map.get(label) || 0) + 1);
     return map;
   }, new Map<string, number>()).entries()).sort((a, b) => b[1] - a[1]).slice(0, 8);
@@ -3166,14 +3176,14 @@ export function AdminAnalyticsPage() {
       <PageTitle eyebrow="VUE D'ENSEMBLE" title="Statistiques" detail="L'essentiel des inscriptions en un coup d'oeil (barres, courbe, camembert, carte 3D)." />
       <div className="react-stats">
         <Stat value={scoped.length} label="Dossiers" />
-        <Stat value={statusCounts[1][1]} label="Valid?s" />
+        <Stat value={statusCounts[1][1]} label="Validés" />
         <Stat value={statusCounts[0][1]} label="En attente" />
-        <Stat value={statusCounts[2][1]} label="Annul?s" />
+        <Stat value={statusCounts[2][1]} label="Annulés" />
       </div>
       <div className="react-grid">
         <Card>
-          <h2>Par p?lerinage (barres verticales)</h2>
-          <p className="mu">Axe vertical: nombre d'inscrits ? Axe horizontal: p?lerinage</p>
+          <h2>Par pèlerinage (barres verticales)</h2>
+          <p className="mu">Axe vertical : nombre d’inscrits · Axe horizontal : pèlerinage</p>
           <div style={{display:"flex",alignItems:"flex-end",gap:12,height:180,padding:"8px 0"}}>
             {pilgrimageCounts.map(([label, count]) => (
               <div key={label} style={{flex:1,textAlign:"center"}}>
@@ -3185,7 +3195,7 @@ export function AdminAnalyticsPage() {
           </div>
         </Card>
         <Card>
-          <h2>R?partition par statut (camembert)</h2>
+          <h2>Répartition par statut (camembert)</h2>
           <div style={{display:"flex",alignItems:"center",gap:16,flexWrap:"wrap"}}>
             <svg viewBox="0 0 42 42" width="160" height="160" aria-label="Camembert des statuts">
               {(() => {
@@ -3207,8 +3217,8 @@ export function AdminAnalyticsPage() {
         </Card>
       </div>
       <Card>
-        <h2>Inscriptions (14 jours) ? courbe</h2>
-        <p className="mu">Axe vertical: inscriptions ? Axe horizontal: jours</p>
+        <h2>Inscriptions (14 jours) — courbe</h2>
+        <p className="mu">Axe vertical : inscriptions · Axe horizontal : jours</p>
         <svg viewBox="0 0 560 180" width="100%" height="180" role="img" aria-label="Courbe des inscriptions sur 14 jours">
           <line x1="30" y1="10" x2="30" y2="150" stroke="#cbd5e1" />
           <line x1="30" y1="150" x2="540" y2="150" stroke="#cbd5e1" />
@@ -3224,8 +3234,8 @@ export function AdminAnalyticsPage() {
         </svg>
       </Card>
       <Card>
-        <h2>Paroisses les plus repr?sent?es (barres)</h2>
-        <p className="mu">Axe horizontal: nombre d'inscrits ? Axe vertical: paroisse</p>
+        <h2>Paroisses les plus représentées (barres)</h2>
+        <p className="mu">Axe horizontal : nombre d’inscrits · Axe vertical : paroisse</p>
         {parishCounts.map(([label, count]) => (
           <div className="react-meter-row" key={label}>
             <span>{label}</span>
@@ -3233,11 +3243,11 @@ export function AdminAnalyticsPage() {
             <b>{count}</b>
           </div>
         ))}
-        {!parishCounts.length && <p className="mu">Aucune donn?e.</p>}
+        {!parishCounts.length && <p className="mu">Aucune donnée.</p>}
       </Card>
       <Card>
         <h2>Carte 3D des paroisses</h2>
-        <p className="mu">Hauteur des colonnes = nombre d'inscrits (vue 3D simplifi?e).</p>
+        <p className="mu">Hauteur des colonnes = nombre d'inscrits (vue 3D simplifiée).</p>
         <div style={{perspective:"700px", padding:"10px 0"}}>
           <div style={{display:"flex",alignItems:"flex-end",gap:10,transform:"rotateX(18deg) rotateY(-10deg)",transformStyle:"preserve-3d",minHeight:180}}>
             {parishCounts.slice(0,6).map(([label, count], i) => {
@@ -3253,7 +3263,7 @@ export function AdminAnalyticsPage() {
             })}
           </div>
         </div>
-        {!parishCounts.length && <p className="mu">Aucune donn?e ? cartographier.</p>}
+        {!parishCounts.length && <p className="mu">Aucune donnée à cartographier.</p>}
       </Card>
     </div>
   );
@@ -3518,16 +3528,16 @@ async function buildBadgePdfRecord(doc: any, record: PilgrimRecord, x: number, y
   doc.setFontSize(11);
   doc.text(`${record.prenom} ${record.nom}`.slice(0, 30), x + 4, y + 20);
   doc.setFontSize(7.5);
-  doc.text(`?dition ${record.ed}  ?  ${record.code}`, x + 4, y + 28);
-  doc.text(`Paroisse: ${parish?.name || "?"}`.slice(0, 44), x + 4, y + 36);
-  doc.text(`Doyenn?: ${parish?.deanery || "?"}  ?  ${record.transport === "bateau" ? "Bateau" : "Bus"}`, x + 4, y + 43);
+  doc.text(`Edition ${record.ed}  -  ${record.code}`, x + 4, y + 28);
+  doc.text(`Paroisse: ${parish?.name || "-"}`.slice(0, 44), x + 4, y + 36);
+  doc.text(`Doyenné: ${parish?.deanery || "-"}  -  ${record.transport === "bateau" ? "Bateau" : "Bus"}`, x + 4, y + 43);
   if (record.photo) {
     try { doc.addImage(record.photo, "JPEG", x + w - 24, y + 6, 20, 24); } catch { /* ignore */ }
   } else {
     doc.setDrawColor(255,255,255); doc.rect(x + w - 24, y + 6, 20, 24); doc.setFontSize(6); doc.text("PHOTO", x + w - 18, y + 20);
   }
   doc.setFontSize(6);
-  doc.text("P?lerinages Digital ? Ziguinchor", x + 4, y + h - 4);
+  doc.text("Pèlerinages Digital - Ziguinchor", x + 4, y + h - 4);
 }
 
 async function downloadBadgePdf(record: PilgrimRecord) {
@@ -3545,34 +3555,34 @@ async function downloadParentalAuthorizationPdf(record: PilgrimRecord) {
   doc.setFont("helvetica", "bold"); doc.setFontSize(14);
   doc.text("AUTORISATION PARENTALE / TUTELLE", 105, 18, { align: "center" });
   doc.setFontSize(10); doc.setFont("helvetica", "normal");
-  doc.text(`P?lerinage : ${PILGRIMAGES[record.pel].name} ? ?dition ${record.ed}`, 14, 32);
-  doc.text(`P?lerin : ${record.prenom} ${record.nom} (${record.sexe || "?"})`, 14, 40);
+  doc.text(`Pèlerinage : ${PILGRIMAGES[record.pel].name} - Edition ${record.ed}`, 14, 32);
+  doc.text(`Pèlerin : ${record.prenom} ${record.nom} (${record.sexe || "-"})`, 14, 40);
   doc.text(`Date de naissance : ${record.dob}   Code : ${record.code}`, 14, 48);
-  doc.text(`Paroisse : ${parish?.name || "?"} (${parish?.locality || ""})   CEB : ${record.ceb || "?"}`, 14, 56);
+  doc.text(`Paroisse : ${parish?.name || "-"} (${parish?.locality || ""})   CEB : ${record.ceb || "-"}`, 14, 56);
   doc.line(14, 62, 196, 62);
-  doc.setFont("helvetica", "bold"); doc.text("Repr?sentant l?gal", 14, 72); doc.setFont("helvetica", "normal");
-  doc.text(`Nom : ${tut.nom || "?"}    Lien : ${tut.lien || "?"}`, 14, 80);
-  doc.text(`T?l?phone : ${tut.tel || "?"}`, 14, 88);
-  doc.text(`Adulte accompagnateur : ${tut.acc || "?"}    T?l. : ${tut.accTel || "?"}`, 14, 96);
+  doc.setFont("helvetica", "bold"); doc.text("Représentant légal", 14, 72); doc.setFont("helvetica", "normal");
+  doc.text(`Nom : ${tut.nom || "-"}    Lien : ${tut.lien || "-"}`, 14, 80);
+  doc.text(`Téléphone : ${tut.tel || "-"}`, 14, 88);
+  doc.text(`Adulte accompagnateur : ${tut.acc || "-"}    Tél. : ${tut.accTel || "-"}`, 14, 96);
   doc.line(14, 104, 196, 104);
-  doc.setFont("helvetica", "bold"); doc.text("D?claration", 14, 114); doc.setFont("helvetica", "normal");
-  const body = `Je soussign?(e) ${tut.nom || "________________"}, ${tut.lien || "repr?sentant l?gal"} du/de la mineur(e) nomm?(e) ci-dessus, autorise sa participation au p?lerinage indiqu?. J?atteste avoir pris connaissance des conditions d?organisation et m?engage ? ?tre joignable au num?ro indiqu?.`;
+  doc.setFont("helvetica", "bold"); doc.text("Déclaration", 14, 114); doc.setFont("helvetica", "normal");
+  const body = `Je soussigné(e) ${tut.nom || "________________"}, ${tut.lien || "représentant légal"} du/de la mineur(e) nommé(e) ci-dessus, autorise sa participation au pèlerinage indiqué. J'atteste avoir pris connaissance des conditions d'organisation et m'engage à être joignable au numéro indiqué.`;
   doc.splitTextToSize(body, 180).forEach((line: string, i: number) => doc.text(line, 14, 124 + i * 6));
   doc.text(`Consentement : ${tut.consent ? "OUI" : "NON"}`, 14, 154);
-  doc.text(`Signature ?lectronique (nom saisi) : ${tut.sign || "?"}`, 14, 162);
+  doc.text(`Signature électronique (nom saisi) : ${tut.sign || "-"}`, 14, 162);
   doc.text(`Date : ${new Date(record.at).toLocaleDateString("fr-FR")}`, 14, 170);
-  doc.line(14, 200, 90, 200); doc.text("Signature du repr?sentant l?gal", 14, 206);
+  doc.line(14, 200, 90, 200); doc.text("Signature du représentant légal", 14, 206);
   doc.line(120, 200, 196, 200); doc.text("Cachet / Responsable paroisse", 120, 206);
-  doc.setFontSize(8); doc.text("Document g?n?r? par P?lerinages Digital ? ? pr?senter si demand?.", 105, 285, { align: "center" });
+  doc.setFontSize(8); doc.text("Document généré par Pèlerinages Digital - à présenter si demandé.", 105, 285, { align: "center" });
   doc.save(`autorisation-parentale-${record.code}.pdf`);
 }
 
 function BadgeCard({ record }: { record: PilgrimRecord }) {
   const isMinor = (() => { const a = calculateAge(record.dob, record.ed); return a !== null && a < 18; })();
   return <Card className="react-badge-row">
-    <div><h3>{record.prenom} {record.nom}</h3><p className="mu">{record.code} ? {record.ed} ? {PILGRIMAGES[record.pel].shortName}</p></div>
+    <div><h3>{record.prenom} {record.nom}</h3><p className="mu">{record.code} · {record.ed} · {PILGRIMAGES[record.pel].shortName}</p></div>
     <div className="react-actions">
-      <button className="btn sec" onClick={() => void downloadBadgePdf(record)}>T?l?charger badge PDF</button>
+      <button className="btn sec" onClick={() => void downloadBadgePdf(record)}>Télécharger badge PDF</button>
       {isMinor && <button className="btn sec" onClick={() => void downloadParentalAuthorizationPdf(record)}>Autorisation parentale (PDF)</button>}
     </div>
   </Card>;

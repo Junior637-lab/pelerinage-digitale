@@ -329,6 +329,55 @@ create policy public_read_parishes on public.parishes
   using (true);
 grant select on public.parishes, public.ceb to anon;
 
+-- Permet à un pèlerin authentifié d'utiliser ou de créer sa CEB lors de l'inscription
+create or replace function public.ensure_ceb(
+  p_parish_id integer,
+  p_nom text
+)
+returns public.ceb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_nom text := nullif(regexp_replace(trim(coalesce(p_nom, '')), '\s+', ' ', 'g'), '');
+  v_ceb public.ceb;
+begin
+  if auth.uid() is null then
+    raise exception 'Connexion requise.';
+  end if;
+  if p_parish_id is null or not exists (select 1 from public.parishes where id = p_parish_id) then
+    raise exception 'Paroisse invalide.';
+  end if;
+  if v_nom is null or length(v_nom) < 2 then
+    raise exception 'Veuillez saisir le nom de votre CEB (au moins 2 caractères).';
+  end if;
+  if length(v_nom) > 120 then
+    raise exception 'Le nom de la CEB est trop long.';
+  end if;
+
+  select * into v_ceb
+  from public.ceb
+  where parish_id = p_parish_id
+    and lower(regexp_replace(trim(nom), '\s+', ' ', 'g')) = lower(v_nom)
+  limit 1;
+
+  if v_ceb.id is null then
+    insert into public.ceb (parish_id, nom, is_active)
+    values (p_parish_id, v_nom, true)
+    on conflict (parish_id, nom) do update set is_active = true
+    returning * into v_ceb;
+  elsif not v_ceb.is_active then
+    update public.ceb set is_active = true where id = v_ceb.id returning * into v_ceb;
+  end if;
+
+  return v_ceb;
+end;
+$$;
+
+revoke all on function public.ensure_ceb(integer, text) from public, anon;
+grant execute on function public.ensure_ceb(integer, text) to authenticated;
+
 -- Inscription d'un futur Responsable de CEB (statut = 'pending' obligatoire)
 -- Crée automatiquement la CEB dans public.ceb si le responsable saisit le nom de sa CEB.
 drop function if exists public.register_responsable_request(text, text, text, integer, bigint, text);
