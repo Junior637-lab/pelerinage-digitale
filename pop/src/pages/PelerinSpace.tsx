@@ -13,6 +13,7 @@ import {
 } from "../domain";
 import { ensureCebForParish, supabaseClient } from "../supabaseClient";
 import { canonicalPilgrimStatus } from "./exportUtils";
+import { PilgrimBadge, downloadSingleBadgePdf } from "./BadgeView";
 
 function compressBadgePhoto(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -47,7 +48,7 @@ function compressBadgePhoto(file: File): Promise<string> {
 }
 
 export function PelerinDashboardPage() {
-  const { user, records, activeCampaign, meta, syncMyRecords, reloadCampaigns } = useApp();
+  const { user, records, campaigns, activeCampaign, meta, syncMyRecords, reloadCampaigns } = useApp();
   const [busy, setBusy] = useState(false);
   const [payOpenCode, setPayOpenCode] = useState<string | null>(null);
   const [payMode, setPayMode] = useState<"wave" | "orange_money">("wave");
@@ -138,6 +139,21 @@ export function PelerinDashboardPage() {
     }
   }
 
+  async function handleDownloadBadge(record: PilgrimRecord) {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const campaign = campaigns.find((c) => c.id === record.campaignId)
+        || campaigns.find((c) => c.pel === record.pel && c.edition_year === record.ed);
+      await downloadSingleBadgePdf(record, campaign);
+      setNotice({ kind: "ok", text: `Badge PDF téléchargé pour ${record.code}.` });
+    } catch (err) {
+      setNotice({ kind: "error", text: err instanceof Error ? err.message : "Impossible de générer le badge PDF." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="react-page react-content">
       <div className="react-page-title">
@@ -189,55 +205,62 @@ export function PelerinDashboardPage() {
           <div className="react-list">
             {myRecords.map((r) => {
               const parishName = PARISHES.find((p) => p.id === r.par)?.name || `Paroisse #${r.par}`;
+              const isInactive = r.statut === "annule" || r.statut === "annulee" || r.statut === "refuse";
               const needsPayment = !r.dpay || r.dpay.status === "rej";
+              const recordCampaign = campaigns.find((c) => c.id === r.campaignId)
+                || campaigns.find((c) => c.pel === r.pel && c.edition_year === r.ed);
               return (
                 <div className="react-admin-row" key={r.code} style={{ alignItems: "flex-start", flexDirection: "column", gap: "0.9rem" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", width: "100%", flexWrap: "wrap", gap: "1rem", alignItems: "center" }}>
-                    <div style={{ display: "flex", gap: "1rem", alignItems: "center" }}>
-                      {r.photo ? (
-                        <img
-                          src={r.photo}
-                          alt={`Badge ${r.prenom} ${r.nom}`}
-                          style={{ width: 64, height: 64, borderRadius: 12, objectFit: "cover", border: "2px solid var(--bd)", flexShrink: 0 }}
-                        />
-                      ) : (
-                        <div style={{ width: 64, height: 64, borderRadius: 12, border: "1px dashed var(--bd)", display: "grid", placeItems: "center", fontSize: 11, color: "var(--mu)", textAlign: "center", padding: 4, flexShrink: 0 }}>
-                          Pas de photo
+                  <div className="react-badge-pelerin-grid">
+                    {!isInactive && (
+                      <div className="react-badge-pelerin-preview">
+                        <PilgrimBadge record={r} campaign={recordCampaign} />
+                      </div>
+                    )}
+                    <div style={{ display: "grid", gap: "0.75rem", flex: "1 1 280px", alignContent: "start" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", width: "100%", flexWrap: "wrap", gap: "0.75rem", alignItems: "flex-start" }}>
+                        <div>
+                          <b>{r.code} · {PILGRIMAGES[r.pel]?.shortName} {r.ed}</b>
+                          <p className="mu">CEB : {r.ceb || "—"} ({parishName}) · Transport : {r.transport}</p>
+                          <p className="mu" style={{ marginTop: "0.25rem" }}>
+                            Paiement : {r.dpay ? `${r.dpay.mode === "wave" ? "Wave" : "Orange Money"} (${r.dpay.status === "ok" ? "Confirmé" : r.dpay.status === "rej" ? "Rejeté" : "En attente de vérification"})` : "Non déclaré"}
+                          </p>
+                          {r.motif && <p className="mu" style={{ color: "var(--ko)" }}>Message CEB : {r.motif}</p>}
                         </div>
-                      )}
-                      <div>
-                        <b>{r.code} · {PILGRIMAGES[r.pel]?.shortName} {r.ed}</b>
-                        <p className="mu">CEB : {r.ceb || "—"} ({parishName}) · Transport : {r.transport}</p>
-                        {r.motif && <p className="mu" style={{ color: "var(--ko)" }}>Message CEB : {r.motif}</p>}
+                        <span className="react-badge">{canonicalPilgrimStatus(r.statut)}</span>
+                      </div>
+                      <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap", alignItems: "center" }}>
+                        {!isInactive && (
+                          <button
+                            className="btn sm"
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleDownloadBadge(r)}
+                          >
+                            Télécharger mon badge (PDF)
+                          </button>
+                        )}
+                        {!isInactive && (
+                          <label className="btn sm sec react-file-button" style={{ margin: 0 }}>
+                            {r.photo ? "Changer ma photo de badge" : "Ajouter ma photo de badge"}
+                            <input
+                              type="file"
+                              accept="image/*"
+                              disabled={busy}
+                              onChange={(e) => {
+                                void handleUpdateBadgePhoto(r.code, e.target.files?.[0]);
+                                e.target.value = "";
+                              }}
+                            />
+                          </label>
+                        )}
+                        {needsPayment && !isInactive && (
+                          <button className="btn sm sec" type="button" onClick={() => setPayOpenCode(payOpenCode === r.code ? null : r.code)}>
+                            {payOpenCode === r.code ? "Fermer" : "Déclarer un paiement Wave / Orange Money"}
+                          </button>
+                        )}
                       </div>
                     </div>
-                    <div style={{ textAlign: "right" }}>
-                      <span className="react-badge">{canonicalPilgrimStatus(r.statut)}</span>
-                      <p className="mu" style={{ marginTop: "0.35rem" }}>
-                        Paiement : {r.dpay ? `${r.dpay.mode === "wave" ? "Wave" : "Orange Money"} (${r.dpay.status === "ok" ? "Confirmé" : r.dpay.status === "rej" ? "Rejeté" : "En attente de vérification"})` : "Non déclaré"}
-                      </p>
-                    </div>
-                  </div>
-                  <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap", alignItems: "center" }}>
-                    {r.statut !== "annule" && r.statut !== "annulee" && r.statut !== "refuse" && (
-                      <label className="btn sm sec react-file-button" style={{ margin: 0 }}>
-                        {r.photo ? "Changer ma photo de badge" : "Ajouter ma photo de badge"}
-                        <input
-                          type="file"
-                          accept="image/*"
-                          disabled={busy}
-                          onChange={(e) => {
-                            void handleUpdateBadgePhoto(r.code, e.target.files?.[0]);
-                            e.target.value = "";
-                          }}
-                        />
-                      </label>
-                    )}
-                    {needsPayment && r.statut !== "annule" && r.statut !== "refuse" && (
-                      <button className="btn sm" type="button" onClick={() => setPayOpenCode(payOpenCode === r.code ? null : r.code)}>
-                        {payOpenCode === r.code ? "Fermer" : "Déclarer un paiement Wave / Orange Money"}
-                      </button>
-                    )}
                   </div>
                   {needsPayment && payOpenCode === r.code && r.statut !== "annule" && r.statut !== "refuse" && (
                     <form className="react-form" style={{ width: "100%", marginTop: "0.25rem" }} onSubmit={(e) => void submitPaymentDeclaration(e, r)} noValidate>
@@ -360,6 +383,8 @@ export function PelerinRegistrationPage() {
   const [payPayer, setPayPayer] = useState(user?.phone || "");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ kind: "ok" | "error" | "info"; text: string } | null>(null);
+  const [createdBadge, setCreatedBadge] = useState<PilgrimRecord | null>(null);
+  const [badgeDownloaded, setBadgeDownloaded] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const clearFieldError = (name: string) => setFieldErrors((c) => { if (!c[name]) return c; const n = { ...c }; delete n[name]; return n; });
 
@@ -380,6 +405,7 @@ export function PelerinRegistrationPage() {
   const existing = activeCampaign
     ? records.find((r) => r.uid === user?.id && r.campaignId === activeCampaign.id && r.statut !== "annule" && r.statut !== "annulee")
     : null;
+  const displayRecord = createdBadge || existing;
 
   if (!activeCampaign) {
     return (
@@ -398,18 +424,42 @@ export function PelerinRegistrationPage() {
     );
   }
 
-  if (existing) {
+  if (displayRecord) {
     return (
       <div className="react-page react-content">
         <div className="react-page-title">
-          <span className="react-eyebrow">INSCRIPTION</span>
-          <h1>Inscription déjà enregistrée</h1>
+          <span className="react-eyebrow">{createdBadge ? "INSCRIPTION VALIDÉE · BADGE GÉNÉRÉ" : "INSCRIPTION ENREGISTRÉE"}</span>
+          <h1>Votre badge de pèlerin est prêt</h1>
         </div>
-        <section className="react-card react-narrow-card">
-          <div className="react-notice ok">
-            Vous êtes déjà inscrit pour <b>{activeCampaign.title}</b> (Code : <b>{existing.code}</b>, Statut : <b>{canonicalPilgrimStatus(existing.statut)}</b>). Les inscriptions en double sont bloquées.
+        <section className="react-card react-narrow-card" style={{ textAlign: "center" }}>
+          <div className="react-notice ok" style={{ textAlign: "left" }}>
+            {createdBadge ? (
+              <>
+                Inscription enregistrée pour <b>{activeCampaign.title}</b> (Code : <b>{displayRecord.code}</b>).{" "}
+                {badgeDownloaded
+                  ? "Votre badge officiel a été généré et téléchargé automatiquement en PDF."
+                  : "Votre badge officiel est prêt ci-dessous : cliquez sur « Télécharger mon badge (PDF) » si le téléchargement automatique n’a pas démarré."}
+              </>
+            ) : (
+              <>
+                Vous êtes déjà inscrit pour <b>{activeCampaign.title}</b> (Code : <b>{displayRecord.code}</b>, Statut : <b>{canonicalPilgrimStatus(displayRecord.statut)}</b>). Les inscriptions en double sont bloquées.
+              </>
+            )}
           </div>
-          <Link className="btn" to="/pelerin/dashboard">Voir mon inscription</Link>
+          <div style={{ margin: "1rem auto" }}>
+            <PilgrimBadge record={displayRecord} campaign={activeCampaign} />
+          </div>
+          <div style={{ display: "flex", gap: "0.75rem", justifyContent: "center", flexWrap: "wrap", marginTop: "1rem" }}>
+            <button
+              className="btn"
+              type="button"
+              onClick={() => void downloadSingleBadgePdf(displayRecord, activeCampaign)}
+            >
+              {badgeDownloaded ? "Retélécharger mon badge (PDF)" : "Télécharger mon badge (PDF)"}
+            </button>
+            <Link className="btn sec" to="/pelerin/badge">Ouvrir « Mon badge »</Link>
+            <Link className="btn sec" to="/pelerin/dashboard">Voir mon espace pèlerin</Link>
+          </div>
         </section>
       </div>
     );
@@ -450,6 +500,17 @@ export function PelerinRegistrationPage() {
       const resolvedCeb = await ensureCebForParish(Number(parishId), cebName, cebs);
       const code = `${PILGRIMAGES[activeCampaign.pel].prefix}-${activeCampaign.edition_year}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
       const amount = totalAmount > 0 ? totalAmount : 1;
+      const nowIso = new Date().toISOString();
+      const dpayPayload = {
+        mode: payMode,
+        ref: payRef.trim(),
+        payer: normalizePhone(payPayer || tel),
+        amount,
+        numberId: activePaymentSlot?.id || 0,
+        number: activePaymentSlot?.num || "",
+        date: nowIso,
+        status: "pend" as const,
+      };
       const { error } = await supabaseClient.from("pilgrims").insert({
         code,
         user_id: user.id,
@@ -472,22 +533,47 @@ export function PelerinRegistrationPage() {
         piecen: pieceNumber.trim(),
         photo: photo || null,
         paiement: payMode,
-        dpay: {
-          mode: payMode,
-          ref: payRef.trim(),
-          payer: normalizePhone(payPayer || tel),
-          amount,
-          numberId: activePaymentSlot?.id || 0,
-          number: activePaymentSlot?.num || "",
-          date: new Date().toISOString(),
-          status: "pend",
-        },
+        dpay: dpayPayload,
         statut: "soumis",
-        created_at: new Date().toISOString(),
+        created_at: nowIso,
       });
       if (error) throw error;
-      await syncMyRecords();
-      setNotice({ kind: "ok", text: `Inscription enregistrée (${code}) ! Elle apparaît désormais dans la liste de votre CEB pour vérification du paiement et validation.` });
+
+      const createdRecord: PilgrimRecord = {
+        code,
+        uid: user.id,
+        campaignId: activeCampaign.id,
+        pel: activeCampaign.pel,
+        ed: activeCampaign.edition_year,
+        nom: nom.trim().toUpperCase(),
+        prenom: prenom.trim(),
+        sexe,
+        dob,
+        tel: normalizePhone(tel),
+        email: user.email || "",
+        par: Number(parishId),
+        cebId: resolvedCeb.id,
+        ceb: resolvedCeb.nom,
+        transport,
+        cu: emergency.trim(),
+        cutel: normalizePhone(emergencyPhone),
+        piece,
+        piecen: pieceNumber.trim(),
+        photo: photo || undefined,
+        paiement: payMode,
+        dpay: dpayPayload,
+        statut: "soumis",
+        at: nowIso,
+      };
+
+      setCreatedBadge(createdRecord);
+      try {
+        await downloadSingleBadgePdf(createdRecord, activeCampaign);
+        setBadgeDownloaded(true);
+      } catch {
+        setBadgeDownloaded(false);
+      }
+      await syncMyRecords().catch(() => undefined);
     } catch (err) {
       setNotice({ kind: "error", text: err instanceof Error ? err.message : "Inscription impossible." });
     } finally {
@@ -616,5 +702,140 @@ export function PelerinRegistrationPage() {
           <button className="btn" disabled={busy}>{busy ? "Enregistrement…" : "Soumettre mon inscription"}</button>
         </form>
       </section>    </div>
+  );
+}
+
+export function PelerinBadgePage() {
+  const { user, records, campaigns, syncMyRecords, reloadCampaigns } = useApp();
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<{ kind: "ok" | "error" | "info"; text: string } | null>(null);
+
+  useEffect(() => {
+    if (user) {
+      void syncMyRecords().catch(() => undefined);
+      void reloadCampaigns().catch(() => undefined);
+    }
+  }, [user, syncMyRecords, reloadCampaigns]);
+
+  const myActiveBadges = useMemo(
+    () =>
+      records
+        .filter(
+          (r) =>
+            r.uid === user?.id
+            && r.statut !== "annule"
+            && r.statut !== "annulee"
+            && r.statut !== "refuse",
+        )
+        .sort((a, b) => b.at.localeCompare(a.at)),
+    [records, user?.id],
+  );
+
+  async function handleDownloadBadge(record: PilgrimRecord) {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const campaign = campaigns.find((c) => c.id === record.campaignId)
+        || campaigns.find((c) => c.pel === record.pel && c.edition_year === record.ed);
+      await downloadSingleBadgePdf(record, campaign);
+      setNotice({ kind: "ok", text: `Badge PDF téléchargé pour ${record.code}.` });
+    } catch (err) {
+      setNotice({ kind: "error", text: err instanceof Error ? err.message : "Impossible de générer le badge PDF." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleUpdatePhoto(code: string, file: File | undefined) {
+    if (!file || !supabaseClient) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const dataUrl = await compressBadgePhoto(file);
+      const { error } = await supabaseClient.rpc("update_my_pilgrim_photo", {
+        p_code: code,
+        p_photo: dataUrl,
+      });
+      if (error) throw error;
+      await syncMyRecords();
+      setNotice({ kind: "ok", text: "Votre photo de badge a été mise à jour." });
+    } catch (err) {
+      setNotice({ kind: "error", text: err instanceof Error ? err.message : "Impossible d’enregistrer la photo." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="react-page react-content">
+      <div className="react-page-title">
+        <span className="react-eyebrow">MON BADGE</span>
+        <h1>Mon badge de pèlerin</h1>
+        <p className="mu">Retrouvez ici votre badge officiel généré dès votre inscription, prêt à être téléchargé ou présenté.</p>
+      </div>
+
+      {notice && <div className={`react-notice ${notice.kind}`} role="status">{notice.text}</div>}
+
+      {!myActiveBadges.length ? (
+        <section className="react-card react-narrow-card" style={{ textAlign: "center" }}>
+          <p className="mu">Vous n’avez pas encore de badge actif. Votre badge est généré automatiquement dès que vous validez votre inscription.</p>
+          <div style={{ display: "flex", gap: "0.75rem", justifyContent: "center", flexWrap: "wrap", marginTop: "1rem" }}>
+            <Link className="btn" to="/pelerin/inscription">S’inscrire au pèlerinage</Link>
+            <Link className="btn sec" to="/pelerin/dashboard">Mon suivi</Link>
+          </div>
+        </section>
+      ) : (
+        <div className="react-list" style={{ gap: "16px" }}>
+          {myActiveBadges.map((record) => {
+            const parishName = PARISHES.find((p) => p.id === record.par)?.name || `Paroisse #${record.par}`;
+            const campaign = campaigns.find((c) => c.id === record.campaignId)
+              || campaigns.find((c) => c.pel === record.pel && c.edition_year === record.ed);
+            return (
+              <section className="react-card" key={record.code}>
+                <div className="react-badge-pelerin-grid" style={{ alignItems: "center" }}>
+                  <div className="react-badge-pelerin-preview">
+                    <PilgrimBadge record={record} campaign={campaign} />
+                  </div>
+                  <div style={{ display: "grid", gap: "0.75rem", flex: "1 1 280px" }}>
+                    <div>
+                      <span className="react-badge">{canonicalPilgrimStatus(record.statut)}</span>
+                      <h2 style={{ margin: "0.5rem 0 0.25rem" }}>{record.prenom} {record.nom}</h2>
+                      <p className="mu"><b>Code :</b> {record.code} · <b>Pèlerinage :</b> {PILGRIMAGES[record.pel]?.shortName} {record.ed}</p>
+                      <p className="mu"><b>Paroisse :</b> {parishName} · <b>CEB :</b> {record.ceb || "—"} · <b>Transport :</b> {record.transport === "bateau" ? "Bateau" : "Bus"}</p>
+                    </div>
+                    <p className="mu">
+                      L’administrateur dispose aussi de votre badge dans les planches d’impression A4 afin de le tirer et le découper en badge physique.
+                    </p>
+                    <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap" }}>
+                      <button
+                        className="btn"
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleDownloadBadge(record)}
+                      >
+                        Télécharger mon badge (PDF)
+                      </button>
+                      <label className="btn sec react-file-button" style={{ margin: 0 }}>
+                        {record.photo ? "Changer ma photo" : "Ajouter une photo"}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          disabled={busy}
+                          onChange={(e) => {
+                            void handleUpdatePhoto(record.code, e.target.files?.[0]);
+                            e.target.value = "";
+                          }}
+                        />
+                      </label>
+                      <Link className="btn sec" to="/pelerin/dashboard">Mon suivi</Link>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 }

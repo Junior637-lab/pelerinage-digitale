@@ -38,6 +38,7 @@ const CebInvitationPage = lazy(() => import("./Screens").then((pages) => ({ defa
 const AdminBadgesPage = lazy(() => import("./Screens").then((pages) => ({ default: pages.AdminBadgesPage })));
 
 const PelerinDashboardPage = lazy(() => import("./pages/PelerinSpace").then((m) => ({ default: m.PelerinDashboardPage })));
+const PelerinBadgePage = lazy(() => import("./pages/PelerinSpace").then((m) => ({ default: m.PelerinBadgePage })));
 const PelerinProfilePage = lazy(() => import("./pages/PelerinSpace").then((m) => ({ default: m.PelerinProfilePage })));
 const PelerinRegistrationPage = lazy(() => import("./pages/PelerinSpace").then((m) => ({ default: m.PelerinRegistrationPage })));
 
@@ -76,6 +77,7 @@ function AppLayout() {
   const title = location.pathname.startsWith("/admin")
     ? user?.role === "admin" ? "Espace Administrateur" : "Espace paroissial"
     : location.pathname.startsWith("/responsable") ? "Espace Responsable de CEB"
+    : location.pathname === "/pelerin/badge" ? "Mon badge"
     : location.pathname.startsWith("/pelerin") ? "Espace Pèlerin"
     : location.pathname === "/inscription" ? "Inscription"
     : location.pathname === "/suivi" ? "Suivi de dossier"
@@ -98,6 +100,7 @@ function AppLayout() {
 
         {/* Espace Pèlerin */}
         <Route path="/pelerin/dashboard" element={<ProtectedRoute roles={["pelerin"]}><PelerinDashboardPage /></ProtectedRoute>} />
+        <Route path="/pelerin/badge" element={<ProtectedRoute roles={["pelerin"]}><PelerinBadgePage /></ProtectedRoute>} />
         <Route path="/pelerin/profil" element={<ProtectedRoute roles={["pelerin"]}><PelerinProfilePage /></ProtectedRoute>} />
         <Route path="/pelerin/inscription" element={<ProtectedRoute roles={["pelerin"]}><PelerinRegistrationPage /></ProtectedRoute>} />
 
@@ -143,6 +146,7 @@ function AppLayout() {
     ["/admin/responsables", "Responsables de CEB"],
     ["/admin/cebs", "Gestion des CEB"],
     ["/admin/pelerins", "Pèlerins & exports"],
+    ["/admin/badges", "Badges des pèlerins"],
     ["/admin/paiements", "Paiements & caisse"],
     ["/admin/equipe", "Comptes utilisateurs"],
     ["/admin/journal", "Journal d’audit"],
@@ -153,6 +157,7 @@ function AppLayout() {
   ] : [
     ["/admin/dashboard", "Tableau de bord"],
     ["/admin/pelerins", "Pèlerins"],
+    ["/admin/badges", "Badges des pèlerins"],
     ["/admin/statistiques", "Statistiques"],
   ];
 
@@ -173,6 +178,7 @@ function AppLayout() {
             <Link className={location.pathname === "/historique" ? "active" : ""} to="/historique" onClick={() => setMenuOpen(false)}>Découvrir</Link>
             <Link className={location.pathname === "/inscription" ? "active" : ""} to={user?.role === "pelerin" ? "/pelerin/inscription" : "/inscription"} onClick={() => setMenuOpen(false)}>S’inscrire</Link>
             {user?.role === "pelerin" && <Link className={location.pathname === "/suivi" || location.pathname === "/pelerin/dashboard" ? "active" : ""} to="/pelerin/dashboard" onClick={() => setMenuOpen(false)}>Mon suivi</Link>}
+            {user?.role === "pelerin" && <Link className={location.pathname === "/pelerin/badge" ? "active" : ""} to="/pelerin/badge" onClick={() => setMenuOpen(false)}>Mon badge</Link>}
             <Link className={location.pathname === "/aide" ? "active" : ""} to="/aide" onClick={() => setMenuOpen(false)}>Aide</Link>
             {user?.role === "pelerin" && <Link className={location.pathname === "/pelerin/profil" ? "active" : ""} to="/pelerin/profil" onClick={() => setMenuOpen(false)}>Mon profil</Link>}
             {user?.role === "responsable_ceb" && <Link to={user.status === "pending" ? "/responsable/activation" : "/responsable/dashboard"} onClick={() => setMenuOpen(false)}>Espace Responsable de CEB</Link>}

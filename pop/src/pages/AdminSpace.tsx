@@ -21,6 +21,8 @@ import {
   exportPilgrimsPdf,
   formatAuditTitle,
 } from "./exportUtils";
+import { AdminChartsSection } from "./DashboardCharts";
+import { PilgrimBadge, downloadSingleBadgePdf } from "./BadgeView";
 
 export function AdminDashboardPage() {
   const { records, campaigns, syncFromSupabase, reloadCampaigns } = useApp();
@@ -54,25 +56,9 @@ export function AdminDashboardPage() {
     const pending = records.filter((r) => ["en_attente", "soumis", "a_corriger", "verifie_ceb"].includes(r.statut)).length;
     const validated = records.filter((r) => r.statut === "valide" || r.statut === "validee").length;
     const rejected = records.filter((r) => r.statut === "refuse" || r.statut === "annule" || r.statut === "annulee").length;
-    const byCeb = cebs
-      .map((c) => ({
-        id: c.id,
-        nom: c.nom,
-        count: records.filter((r) => r.cebId === c.id).length,
-      }))
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 8);
-    const byDayMap = new Map<string, number>();
-    records.forEach((r) => {
-      const day = r.at.slice(0, 10);
-      byDayMap.set(day, (byDayMap.get(day) || 0) + 1);
-    });
-    const evolution = Array.from(byDayMap.entries()).sort((a, b) => a[0].localeCompare(b[0])).slice(-7);
-    return { total, pending, validated, rejected, byCeb, evolution };
-  }, [records, cebs]);
+    return { total, pending, validated, rejected };
+  }, [records]);
 
-  const maxCeb = Math.max(1, ...stats.byCeb.map((c) => c.count));
-  const maxDay = Math.max(1, ...stats.evolution.map((d) => d[1]));
   const openCampaigns = campaigns.filter((c) => c.status === "ouvert");
 
   return (
@@ -94,43 +80,7 @@ export function AdminDashboardPage() {
         <div className="react-kpi"><span>Campagnes ouvertes</span><b>{openCampaigns.length}</b></div>
       </div>
 
-      <div className="react-grid-2">
-        <section className="react-card">
-          <h2>Statistiques par CEB (Top 8)</h2>
-          {stats.byCeb.length === 0 ? <p className="mu">Aucune donnée CEB.</p> : (
-            <div className="react-list">
-              {stats.byCeb.map((item) => (
-                <div key={item.id} style={{ marginBottom: "0.5rem" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.9rem" }}>
-                    <span>{item.nom}</span><b>{item.count}</b>
-                  </div>
-                  <div style={{ height: 8, background: "#e5e7eb", borderRadius: 999, overflow: "hidden", marginTop: 4 }}>
-                    <div style={{ width: `${(item.count / maxCeb) * 100}%`, height: "100%", background: "#1d4f9f" }} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-
-        <section className="react-card">
-          <h2>Évolution des inscriptions (7 derniers jours actifs)</h2>
-          {stats.evolution.length === 0 ? <p className="mu">Aucune inscription récente.</p> : (
-            <div className="react-list">
-              {stats.evolution.map(([day, count]) => (
-                <div key={day} style={{ marginBottom: "0.5rem" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.9rem" }}>
-                    <span>{day}</span><b>{count}</b>
-                  </div>
-                  <div style={{ height: 8, background: "#e5e7eb", borderRadius: 999, overflow: "hidden", marginTop: 4 }}>
-                    <div style={{ width: `${(count / maxDay) * 100}%`, height: "100%", background: "#0f766e" }} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      </div>
+      <AdminChartsSection records={records} cebs={cebs} />
 
       <div className="react-grid-2">
         <section className="react-card">
@@ -140,6 +90,7 @@ export function AdminDashboardPage() {
             <Link className="btn sec" to="/admin/responsables">Demandes responsables de CEB</Link>
             <Link className="btn sec" to="/admin/cebs">Gérer les CEB</Link>
             <Link className="btn sec" to="/admin/pelerins">Tous les pèlerins & exports</Link>
+            <Link className="btn sec" to="/admin/badges">Badges des pèlerins</Link>
           </div>
         </section>
 
@@ -736,11 +687,37 @@ export function AdminGlobalPilgrimsPage() {
 
       {selected && (
         <section className="react-card">
-          <h2>Détails — {selected.prenom} {selected.nom} ({selected.code})</h2>
-          <p><b>CEB :</b> {selected.ceb || "—"} · <b>Paroisse :</b> {PARISHES.find((p) => p.id === selected.par)?.name || selected.par}</p>
-          <p><b>Téléphone :</b> {formatPhone(selected.tel)} · <b>Date de naissance :</b> {selected.dob}</p>
-          <p><b>Statut :</b> {canonicalPilgrimStatus(selected.statut)} · <b>Paiement :</b> {selected.dpay ? `${selected.dpay.mode} (${selected.dpay.ref}) - ${selected.dpay.status}` : selected.paiement}</p>
-          <button className="btn sec sm" type="button" onClick={() => setSelected(null)}>Fermer</button>
+          <div className="react-badge-pelerin-grid">
+            <div className="react-badge-pelerin-preview">
+              <PilgrimBadge
+                record={selected}
+                campaign={
+                  campaigns.find((c) => c.id === selected.campaignId)
+                  || campaigns.find((c) => c.pel === selected.pel && c.edition_year === selected.ed)
+                }
+              />
+            </div>
+            <div style={{ display: "grid", gap: "0.5rem", flex: "1 1 280px", alignContent: "start" }}>
+              <h2>Détails — {selected.prenom} {selected.nom} ({selected.code})</h2>
+              <p><b>CEB :</b> {selected.ceb || "—"} · <b>Paroisse :</b> {PARISHES.find((p) => p.id === selected.par)?.name || selected.par}</p>
+              <p><b>Téléphone :</b> {formatPhone(selected.tel)} · <b>Date de naissance :</b> {selected.dob}</p>
+              <p><b>Statut :</b> {canonicalPilgrimStatus(selected.statut)} · <b>Paiement :</b> {selected.dpay ? `${selected.dpay.mode} (${selected.dpay.ref}) - ${selected.dpay.status}` : selected.paiement}</p>
+              <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap", marginTop: "0.5rem" }}>
+                <button
+                  className="btn sm"
+                  type="button"
+                  onClick={() => void downloadSingleBadgePdf(
+                    selected,
+                    campaigns.find((c) => c.id === selected.campaignId)
+                      || campaigns.find((c) => c.pel === selected.pel && c.edition_year === selected.ed),
+                  )}
+                >
+                  Télécharger le badge (PDF)
+                </button>
+                <button className="btn sec sm" type="button" onClick={() => setSelected(null)}>Fermer</button>
+              </div>
+            </div>
+          </div>
         </section>
       )}
     </div>

@@ -803,3 +803,284 @@ main.react-main {
   .react-topline span:last-child { text-align: left; }
   .react-footer { flex-direction: column; }
 }
+
+.react-chart-stack {
+  display: grid;
+  gap: 16px;
+  margin: 14px 0;
+}
+.react-chart-stack > .react-card,
+.react-chart-stack > .react-grid-2 {
+  margin: 0;
+}
+.react-chart-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.react-chart-head h2 {
+  margin: 0;
+}
+.react-chart-head p.mu {
+  margin: 4px 0 0;
+}
+.react-chart-seg {
+  display: inline-flex;
+  border: 1px solid var(--bd);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--card);
+  max-width: 100%;
+  overflow-x: auto;
+}
+.react-chart-seg button {
+  border: 0;
+  border-right: 1px solid var(--bd);
+  background: transparent;
+  color: var(--tx);
+  padding: 7px 12px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.react-chart-seg button:last-child {
+  border-right: 0;
+}
+.react-chart-seg button:hover:not(.on) {
+  background: var(--pr2);
+  color: var(--pr);
+}
+.react-chart-seg button.on {
+  background: var(--btn-bg);
+  color: var(--btn-fg);
+  font-weight: 750;
+}
+.react-chart-vc {
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+.react-chart-ax {
+  display: block;
+}
+.react-chart-ax .gl {
+  stroke: var(--bd);
+  stroke-width: 1;
+}
+.react-chart-ax .axl {
+  stroke: var(--tx);
+  stroke-width: 1.3;
+}
+.react-chart-ax .arw {
+  fill: var(--tx);
+}
+.react-chart-ax .tk {
+  fill: var(--mu);
+  font-size: 11px;
+}
+.react-chart-ax .vl2 {
+  fill: var(--tx);
+  font-size: 11px;
+  font-weight: 700;
+}
+.react-chart-ax .ttl {
+  fill: var(--tx);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.react-chart-dw {
+  display: flex;
+  gap: 18px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.react-chart-dn {
+  width: 138px;
+  height: 138px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex: none;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.05);
+}
+.react-chart-dn b {
+  width: 82px;
+  height: 82px;
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--tx);
+  display: grid;
+  place-items: center;
+  font-size: 22px;
+  font-weight: 800;
+}
+.react-chart-lg {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+  min-width: 180px;
+}
+.react-chart-lg.two-col {
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 6px 14px;
+}
+.react-chart-lg > div {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 13.5px;
+  color: var(--tx);
+}
+.react-chart-lg u {
+  width: 13px;
+  height: 13px;
+  border-radius: 3px;
+  flex: none;
+  text-decoration: none;
+}
+.react-chart-age-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 18px;
+}
+.react-chart-age-grid h3 {
+  margin: 0 0 10px;
+  font-size: 14.5px;
+  color: var(--pr);
+}
+.react-chart-m3 {
+  position: relative;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--bd);
+  background: linear-gradient(180deg, #dfeaf3, #f4f7fa);
+  margin-top: 8px;
+}
+.react-chart-m3 canvas {
+  width: 100%;
+  display: block;
+  touch-action: none;
+  cursor: grab;
+}
+.react-chart-m3 canvas:active {
+  cursor: grabbing;
+}
+.react-chart-m3-info {
+  padding: 9px 12px;
+  font-size: 13px;
+  background: var(--card);
+  color: var(--tx);
+  border-top: 1px solid var(--bd);
+}
+.react-chart-lgm {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px 18px;
+  margin-top: 14px;
+}
+.react-chart-lgm h4 {
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+.react-chart-lgm-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px 10px;
+}
+.react-chart-lgm span {
+  font-size: 12.5px;
+  color: var(--tx);
+}
+.react-chart-lgm u {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: -1px;
+  text-decoration: none;
+}
+
+.react-badge-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 16px;
+  margin-top: 14px;
+}
+.react-badge-card {
+  margin: 0 !important;
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+.react-badge-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.react-badge-pelerin-grid {
+  display: flex;
+  gap: 20px;
+  width: 100%;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+.react-badge-pelerin-preview {
+  flex: 0 0 auto;
+  width: min(100%, 300px);
+}
+.react-badge-preview {
+  margin: 0 auto !important;
+  max-width: 320px;
+}
+.react-badge-preview .bhero img:first-child {
+  height: 76px;
+  width: auto;
+  flex: none;
+}
+.react-badge-preview .t2 {
+  gap: 8px;
+  align-items: flex-end;
+}
+.react-badge-preview .t2 > div {
+  min-width: 0;
+}
+.react-badge-preview .t2 b {
+  font-size: 21px;
+  line-height: 1;
+}
+.react-badge-photo-empty {
+  width: 58px;
+  height: 74px;
+  border: 1.5px dashed #9aa9b8;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  font-size: 9px;
+  font-weight: 700;
+  color: #6b7f8e;
+  background: rgba(255, 255, 255, 0.7);
+  flex: none;
+}
+.react-badge-preview .bfo {
+  gap: 8px;
+}
+.react-badge-preview .bfo span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 640px) {
+  .react-badge-pelerin-preview {
+    width: 100%;
+  }
+  .react-badge-grid {
+    grid-template-columns: 1fr;
+  }
+}

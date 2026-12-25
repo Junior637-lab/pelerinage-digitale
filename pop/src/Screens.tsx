@@ -21,6 +21,12 @@ import { fromSupabaseRecord, toPaymentRecord, useApp, type StaffProfile } from "
 import { ensureCebForParish, supabaseClient } from "./supabaseClient";
 import { readDraft, writeDraft, clearDraft } from "./storage";
 import { formatAuditTitle } from "./pages/exportUtils";
+import {
+  PilgrimBadge,
+  downloadBadgesBatchPdf,
+  downloadSingleBadgePdf,
+  printBadgesBatchPdf,
+} from "./pages/BadgeView";
 import egliseUrl from "../assets/eglise.jpg";
 
 type Notice = { kind: "ok" | "error" | "info"; text: string };
@@ -2909,54 +2915,114 @@ export function AdminSettingsPage() {
 }
 
 export function AdminBadgesPage() {
-  const { user, records } = useApp();
+  const { user, records, campaigns, syncFromSupabase, reloadCampaigns } = useApp();
   const visible = useScopedRecords(records, user);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [pilgrimage, setPilgrimage] = useState("");
   const [edition, setEdition] = useState("");
+  const [parishFilter, setParishFilter] = useState("");
+  const [cebFilter, setCebFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("actifs");
   const [q, setQ] = useState("");
-  const editions = Array.from(new Set(visible.filter((r)=>!pilgrimage||r.pel===pilgrimage).map((r)=>r.ed))).sort((a,b)=>b-a);
-  const filtered = visible.filter((record) =>
-    (!pilgrimage || record.pel === pilgrimage) && (!edition || record.ed === Number(edition)) &&
-    (!q || `${record.nom} ${record.prenom} ${record.code} ${record.tel}`.toLocaleLowerCase("fr").includes(q.toLocaleLowerCase("fr")))
-  );
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    void syncFromSupabase().catch(() => undefined);
+    void reloadCampaigns().catch(() => undefined);
+  }, [syncFromSupabase, reloadCampaigns]);
+
+  const editions = Array.from(new Set(visible.filter((r) => !pilgrimage || r.pel === pilgrimage).map((r) => r.ed))).sort((a, b) => b - a);
+  const cebOptions = Array.from(new Set(visible.map((r) => r.ceb).filter((c): c is string => Boolean(c)))).sort((a, b) => a.localeCompare(b, "fr"));
+
+  const filtered = visible.filter((record) => {
+    if (pilgrimage && record.pel !== pilgrimage) return false;
+    if (edition && record.ed !== Number(edition)) return false;
+    if (parishFilter && record.par !== Number(parishFilter)) return false;
+    if (cebFilter && (record.ceb || "") !== cebFilter) return false;
+    const st = canonicalStatus(record.statut);
+    if (statusFilter === "actifs" && (st === "annule" || st === "refuse")) return false;
+    if (statusFilter === "valide" && st !== "valide") return false;
+    if (q && !`${record.nom} ${record.prenom} ${record.code} ${record.tel} ${record.ceb || ""}`.toLocaleLowerCase("fr").includes(q.toLocaleLowerCase("fr"))) return false;
+    return true;
+  });
 
   async function downloadAll() {
-    if (!filtered.length) { setNotice({ kind: "info", text: "Aucun badge à générer." }); return; }
+    if (!filtered.length) {
+      setNotice({ kind: "info", text: "Aucun badge à générer pour ces filtres." });
+      return;
+    }
+    setBusy(true);
+    setNotice(null);
     try {
-      const { jsPDF } = await import("jspdf");
-      const doc = new jsPDF(); // A4 portrait, 4 badges per page (2x2)
-      for (let i = 0; i < filtered.length; i++) {
-        const slot = i % 4;
-        if (i > 0 && slot === 0) doc.addPage();
-        const col = slot % 2;
-        const row = Math.floor(slot / 2);
-        const x = 10 + col * 96;
-        const y = 10 + row * 69;
-        await buildBadgePdfRecord(doc, filtered[i], x, y, 91, 61);
-      }
-      doc.save(`badges-${new Date().toISOString().slice(0,10)}.pdf`);
-      setNotice({ kind: "ok", text: `${filtered.length} badge(s) générés (4 par page A4).` });
+      await downloadBadgesBatchPdf(filtered, campaigns, `badges-${edition || "toutes"}-${new Date().toISOString().slice(0, 10)}.pdf`);
+      setNotice({ kind: "ok", text: `${filtered.length} badge(s) généré(s) en PDF (4 badges par page A4).` });
     } catch (error) {
       setNotice({ kind: "error", text: error instanceof Error ? `Génération impossible : ${error.message}` : "Génération impossible." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function printAll() {
+    if (!filtered.length) {
+      setNotice({ kind: "info", text: "Aucun badge à imprimer pour ces filtres." });
+      return;
+    }
+    setBusy(true);
+    setNotice(null);
+    try {
+      const result = await printBadgesBatchPdf(filtered, campaigns, `planches-badges-${edition || "toutes"}-${new Date().toISOString().slice(0, 10)}.pdf`);
+      setNotice({
+        kind: "ok",
+        text: result === "opened"
+          ? `Planche de ${filtered.length} badge(s) ouverte pour impression A4 (4 badges 100×120 mm par page avec traits de coupe — imprimez à 100 %).`
+          : `Pop-up bloquée : la planche PDF de ${filtered.length} badge(s) a été téléchargée avec les traits de coupe.`,
+      });
+    } catch (error) {
+      setNotice({ kind: "error", text: error instanceof Error ? `Impression impossible : ${error.message}` : "Impression impossible." });
+    } finally {
+      setBusy(false);
     }
   }
 
   return (
     <div className="react-page react-content">
-      <PageTitle eyebrow="BADGES" title="Badges des pèlerins" detail="Aperçu des badges, téléchargement individuel ou par lot (4 badges par page A4)." />
+      <PageTitle
+        eyebrow="BADGES · IMPRESSION & DÉCOUPE"
+        title="Badges des pèlerins"
+        detail="Visualisez tous les badges, téléchargez-les ou imprimez-les en planches A4 avec traits de coupe (4 badges 100×120 mm par page) pour les découper en badges physiques."
+      />
       <Card>
         <NoticeBox notice={notice} />
         <div className="react-form-row">
-          <label>Pèlerinage<select value={pilgrimage} onChange={(e)=>{setPilgrimage(e.target.value); setEdition("");}}><option value="">Tous</option>{Object.values(PILGRIMAGES).map((it)=><option key={it.code} value={it.code}>{it.shortName}</option>)}</select></label>
-          <label>Édition<select value={edition} onChange={(e)=>setEdition(e.target.value)}><option value="">Toutes</option>{editions.map((y)=><option key={y} value={y}>{y}</option>)}</select></label>
+          <label>Pèlerinage<select value={pilgrimage} onChange={(e) => { setPilgrimage(e.target.value); setEdition(""); }}><option value="">Tous</option>{Object.values(PILGRIMAGES).map((it) => <option key={it.code} value={it.code}>{it.shortName}</option>)}</select></label>
+          <label>Édition<select value={edition} onChange={(e) => setEdition(e.target.value)}><option value="">Toutes</option>{editions.map((y) => <option key={y} value={y}>{y}</option>)}</select></label>
+          <label>Paroisse<select value={parishFilter} onChange={(e) => setParishFilter(e.target.value)}><option value="">Toutes les paroisses</option>{PARISHES.map((p) => <option key={p.id} value={p.id}>{p.name} — {p.locality}</option>)}</select></label>
+          <label>CEB<select value={cebFilter} onChange={(e) => setCebFilter(e.target.value)}><option value="">Toutes les CEB</option>{cebOptions.map((c) => <option key={c} value={c}>{c}</option>)}</select></label>
         </div>
-        <label>Recherche<input value={q} onChange={(e)=>setQ(e.target.value)} placeholder="Nom, code, téléphone" /></label>
-        <p className="mu">{filtered.length} badge(s) prêts.</p>
-        <div className="react-actions"><button className="btn" onClick={() => void downloadAll()}>Télécharger tous les badges (A4, 4 par page)</button></div>
+        <div className="react-form-row" style={{ marginTop: 10 }}>
+          <label>Statut<select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}><option value="actifs">Actifs (hors annulés/rejetés)</option><option value="valide">Validés uniquement</option><option value="tous">Tous les dossiers</option></select></label>
+          <label>Recherche<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nom, prénom, code, téléphone, CEB" /></label>
+        </div>
+        <p className="mu">
+          {filtered.length} badge(s) prêt(s) · {Math.ceil(filtered.length / 4)} planche(s) A4 à découper (traits de coupe pointillés, imprimer en taille réelle 100 %).
+        </p>
+        <div className="react-actions">
+          <button className="btn" disabled={busy || !filtered.length} onClick={() => void printAll()}>
+            {busy ? "Préparation…" : "Imprimer les planches A4 (découpe)"}
+          </button>
+          <button className="btn sec" disabled={busy || !filtered.length} onClick={() => void downloadAll()}>
+            {busy ? "Génération du PDF…" : "Télécharger PDF A4 (traits de coupe)"}
+          </button>
+        </div>
       </Card>
-      {filtered.map((record) => <BadgeCard key={record.code} record={record} />)}
-      {!filtered.length && <Card><p className="mu">Aucun pèlerin pour ces filtres.</p></Card>}
+      {filtered.length ? (
+        <div className="react-badge-grid">
+          {filtered.map((record) => <BadgeCard key={record.code} record={record} />)}
+        </div>
+      ) : (
+        <Card><p className="mu">Aucun pèlerin pour ces filtres.</p></Card>
+      )}
     </div>
   );
 }
@@ -3517,36 +3583,6 @@ export function HelpPage() {
   );
 }
 
-async function buildBadgePdfRecord(doc: any, record: PilgrimRecord, x: number, y: number, w=91, h=61) {
-  const parish = PARISHES.find((p) => p.id === record.par);
-  doc.setFillColor(22, 57, 103);
-  doc.roundedRect(x, y, w, h, 3, 3, "F");
-  doc.setTextColor(255, 255, 255);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(8);
-  doc.text(PILGRIMAGES[record.pel].shortName.toLocaleUpperCase("fr"), x + 4, y + 8);
-  doc.setFontSize(11);
-  doc.text(`${record.prenom} ${record.nom}`.slice(0, 30), x + 4, y + 20);
-  doc.setFontSize(7.5);
-  doc.text(`Edition ${record.ed}  -  ${record.code}`, x + 4, y + 28);
-  doc.text(`Paroisse: ${parish?.name || "-"}`.slice(0, 44), x + 4, y + 36);
-  doc.text(`Doyenné: ${parish?.deanery || "-"}  -  ${record.transport === "bateau" ? "Bateau" : "Bus"}`, x + 4, y + 43);
-  if (record.photo) {
-    try { doc.addImage(record.photo, "JPEG", x + w - 24, y + 6, 20, 24); } catch { /* ignore */ }
-  } else {
-    doc.setDrawColor(255,255,255); doc.rect(x + w - 24, y + 6, 20, 24); doc.setFontSize(6); doc.text("PHOTO", x + w - 18, y + 20);
-  }
-  doc.setFontSize(6);
-  doc.text("Pèlerinages Digital - Ziguinchor", x + 4, y + h - 4);
-}
-
-async function downloadBadgePdf(record: PilgrimRecord) {
-  const { jsPDF } = await import("jspdf");
-  const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: [100, 70] });
-  await buildBadgePdfRecord(doc, record, 4.5, 4.5, 91, 61);
-  doc.save(`badge-${record.code}.pdf`);
-}
-
 async function downloadParentalAuthorizationPdf(record: PilgrimRecord) {
   const { jsPDF } = await import("jspdf");
   const doc = new jsPDF();
@@ -3578,14 +3614,29 @@ async function downloadParentalAuthorizationPdf(record: PilgrimRecord) {
 }
 
 function BadgeCard({ record }: { record: PilgrimRecord }) {
+  const { campaigns } = useApp();
   const isMinor = (() => { const a = calculateAge(record.dob, record.ed); return a !== null && a < 18; })();
-  return <Card className="react-badge-row">
-    <div><h3>{record.prenom} {record.nom}</h3><p className="mu">{record.code} · {record.ed} · {PILGRIMAGES[record.pel].shortName}</p></div>
-    <div className="react-actions">
-      <button className="btn sec" onClick={() => void downloadBadgePdf(record)}>Télécharger badge PDF</button>
-      {isMinor && <button className="btn sec" onClick={() => void downloadParentalAuthorizationPdf(record)}>Autorisation parentale (PDF)</button>}
-    </div>
-  </Card>;
+  const campaign = campaigns.find((c) => c.id === record.campaignId)
+    || campaigns.find((c) => c.pel === record.pel && c.edition_year === record.ed);
+  return (
+    <Card className="react-badge-card">
+      <div className="react-badge-card-top">
+        <b>{record.prenom} {record.nom}</b>
+        <StatusBadge status={record.statut} />
+      </div>
+      <PilgrimBadge record={record} campaign={campaign} />
+      <div className="react-actions" style={{ justifyContent: "center" }}>
+        <button className="btn sm" type="button" onClick={() => void downloadSingleBadgePdf(record, campaign)}>
+          Télécharger badge PDF
+        </button>
+        {isMinor && (
+          <button className="btn sm sec" type="button" onClick={() => void downloadParentalAuthorizationPdf(record)}>
+            Autorisation parentale (PDF)
+          </button>
+        )}
+      </div>
+    </Card>
+  );
 }
 
 function useScopedRecords(records: PilgrimRecord[], user: AccountProfile | null) {
