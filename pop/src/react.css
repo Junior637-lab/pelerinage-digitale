@@ -1084,3 +1084,131 @@ main.react-main {
     grid-template-columns: 1fr;
   }
 }
+
+/* Multi-step registration wizard */
+.react-stepper {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 6px 2px 14px;
+  margin: 0 auto 10px;
+  max-width: 880px;
+  scrollbar-width: thin;
+}
+.react-step-dot {
+  flex: 1 0 76px;
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  padding: 6px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--mu);
+  font: inherit;
+  cursor: default;
+  text-align: center;
+}
+.react-step-dot span {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 2px solid var(--bd);
+  background: var(--card);
+  color: var(--mu);
+  font-weight: 800;
+  font-size: 13px;
+  display: grid;
+  place-items: center;
+  transition: background 0.15s, border-color 0.15s, color 0.15s, box-shadow 0.15s;
+}
+.react-step-dot small {
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.react-step-dot.done {
+  cursor: pointer;
+  color: var(--pr);
+}
+.react-step-dot.done span {
+  background: var(--btn-bg);
+  border-color: var(--btn-bg);
+  color: #fff;
+}
+.react-step-dot.current {
+  color: var(--tx);
+}
+.react-step-dot.current span {
+  border-color: var(--gold);
+  color: var(--pr);
+  box-shadow: 0 0 0 3px rgba(212, 167, 44, 0.28);
+}
+.react-step-dot.current small {
+  font-weight: 750;
+}
+.react-step-heading {
+  margin-bottom: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--bd);
+}
+.react-step-heading h2 {
+  margin: 4px 0 4px;
+  font-size: 20px;
+}
+.react-step-heading p {
+  margin: 0;
+}
+.react-photo-step {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.react-photo-placeholder {
+  width: 112px;
+  height: 112px;
+  border-radius: 12px;
+  background: var(--pr2);
+  border: 1.5px dashed var(--bd);
+  display: grid;
+  place-items: center;
+  font-size: 42px;
+  flex: none;
+}
+.react-recap-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.react-recap-table td {
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--bd);
+  vertical-align: top;
+  font-size: 14px;
+}
+.react-recap-table tr:last-child td {
+  border-bottom: 0;
+}
+.react-recap-table td:first-child {
+  color: var(--mu);
+  font-weight: 600;
+  width: 38%;
+}
+.react-step-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--bd);
+  flex-wrap: wrap;
+}
+.react-step-actions .btn {
+  min-width: 140px;
+}
+.react-step-actions .btn:only-child {
+  margin-left: auto;
+}

@@ -4,6 +4,7 @@ import { useApp } from "../AppContext";
 import {
   PARISHES,
   PILGRIMAGES,
+  calculateAge,
   formatMoney,
   formatPhone,
   isValidSenegalPhone,
@@ -362,31 +363,113 @@ export function PelerinProfilePage() {
   );
 }
 
+const DEANERIES = ["Ziguinchor", "Bignona", "Oussouye", "Brin"] as const;
+const TUTOR_LINKS = [
+  ["pere", "Père"],
+  ["mere", "Mère"],
+  ["tuteur", "Tuteur légal"],
+  ["autre", "Autre représentant légal"],
+] as const;
+
+type RegStepId =
+  | "struct"
+  | "perso"
+  | "transport"
+  | "besoins"
+  | "urg"
+  | "tut"
+  | "photo"
+  | "docs"
+  | "pay"
+  | "recap";
+
+function ageBracketLabel(age: number): string {
+  if (age < 12) return "Moins de 12 ans";
+  if (age <= 35) return "Jeunes (12 à 35 ans)";
+  if (age <= 49) return "Adultes (36 à 49 ans)";
+  return "3e âge (50 ans et plus)";
+}
+
 export function PelerinRegistrationPage() {
   const { user, activeCampaign, records, meta, syncMyRecords } = useApp();
+  const [stepId, setStepId] = useState<RegStepId>("struct");
   const [cebs, setCebs] = useState<CebRecord[]>([]);
+
+  // Étape 1 — Structure ecclésiale
+  const [deanery, setDeanery] = useState("");
   const [parishId, setParishId] = useState("");
   const [cebName, setCebName] = useState("");
+  const [groupe, setGroupe] = useState("");
+
+  // Étape 2 — Informations personnelles
   const [prenom, setPrenom] = useState(user?.prenom || "");
   const [nom, setNom] = useState(user?.nomFamille || "");
-  const [dob, setDob] = useState("");
   const [sexe, setSexe] = useState<"M" | "F">("M");
+  const [dob, setDob] = useState("");
   const [tel, setTel] = useState(user?.phone || "");
+  const [wa, setWa] = useState("");
+  const [loc, setLoc] = useState("");
+  const [email, setEmail] = useState(user?.email || "");
+
+  // Étape 3 — Transport & logistique
   const [transport, setTransport] = useState<"bus" | "bateau">("bus");
+  const [heb, setHeb] = useState(false);
+  const [repas, setRepas] = useState(false);
+
+  // Étape 4 — Besoins particuliers
+  const [mob, setMob] = useState(false);
+  const [enf, setEnf] = useState(false);
+  const [allerg, setAllerg] = useState("");
+  const [trait, setTrait] = useState("");
+
+  // Étape 5 — Contact d'urgence
   const [emergency, setEmergency] = useState("");
+  const [emergencyLink, setEmergencyLink] = useState("");
   const [emergencyPhone, setEmergencyPhone] = useState("");
-  const [piece, setPiece] = useState("CNI");
-  const [pieceNumber, setPieceNumber] = useState("");
+  const [emergency2, setEmergency2] = useState("");
+
+  // Étape 6 — Autorisation du représentant légal (mineurs)
+  const [tpre, setTpre] = useState("");
+  const [tnom, setTnom] = useState("");
+  const [tlien, setTlien] = useState("pere");
+  const [ttel, setTtel] = useState("");
+  const [twa, setTwa] = useState("");
+  const [tadr, setTadr] = useState("");
+  const [tmail, setTmail] = useState("");
+  const [anom, setAnom] = useState("");
+  const [alien, setAlien] = useState("");
+  const [atel, setAtel] = useState("");
+  const [pnom, setPnom] = useState("");
+  const [ptel, setPtel] = useState("");
+  const [acc, setAcc] = useState("");
+  const [cons, setCons] = useState(false);
+  const [cons2, setCons2] = useState(false);
+  const [sign, setSign] = useState("");
+
+  // Étape 7 — Photo du badge
   const [photo, setPhoto] = useState("");
+
+  // Étape 8 — Pièce d'identité (facultatif)
+  const [piece, setPiece] = useState("");
+  const [pieceNumber, setPieceNumber] = useState("");
+
+  // Étape 9 — Paiement obligatoire
   const [payMode, setPayMode] = useState<"wave" | "orange_money">("wave");
-  const [payRef, setPayRef] = useState("");
   const [payPayer, setPayPayer] = useState(user?.phone || "");
+  const [payRef, setPayRef] = useState("");
+
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ kind: "ok" | "error" | "info"; text: string } | null>(null);
   const [createdBadge, setCreatedBadge] = useState<PilgrimRecord | null>(null);
   const [badgeDownloaded, setBadgeDownloaded] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const clearFieldError = (name: string) => setFieldErrors((c) => { if (!c[name]) return c; const n = { ...c }; delete n[name]; return n; });
+  const clearFieldError = (name: string) =>
+    setFieldErrors((c) => {
+      if (!c[name]) return c;
+      const n = { ...c };
+      delete n[name];
+      return n;
+    });
 
   useEffect(() => {
     if (!parishId || !supabaseClient) {
@@ -401,6 +484,47 @@ export function PelerinRegistrationPage() {
       .order("nom")
       .then(({ data }) => setCebs((data || []) as CebRecord[]));
   }, [parishId]);
+
+  const computedAge = activeCampaign && dob ? calculateAge(dob, activeCampaign.edition_year) : null;
+  const isMinor = computedAge !== null && computedAge < 18;
+  const isChildUnder12 = computedAge !== null && computedAge < 12;
+
+  const visibleSteps = useMemo(() => {
+    const formKind = activeCampaign ? PILGRIMAGES[activeCampaign.pel].form : "long";
+    const base: Array<{ id: RegStepId; title: string; subtitle: string }> =
+      formKind === "children"
+        ? [
+            { id: "perso", title: "Identité de l’enfant", subtitle: "Informations de l’enfant (5 à 18 ans)." },
+            { id: "struct", title: "Structure ecclésiale", subtitle: "Paroisse et CEB d’origine." },
+            ...(isMinor ? [{ id: "tut" as const, title: "Autorisation parentale", subtitle: "Accord obligatoire du parent ou tuteur légal." }] : []),
+            { id: "urg", title: "Contact d’urgence", subtitle: "Personne joignable en cas de besoin." },
+            { id: "photo", title: "Photo du badge", subtitle: "Photo d’identité imprimée sur votre badge officiel." },
+            { id: "pay", title: "Paiement obligatoire", subtitle: "Wave ou Orange Money avant la confirmation." },
+            { id: "recap", title: "Confirmation", subtitle: "Vérifiez vos informations avant de générer votre badge." },
+          ]
+        : [
+            { id: "struct", title: "Structure ecclésiale", subtitle: "Choisissez votre doyenné, votre paroisse et votre CEB." },
+            { id: "perso", title: "Informations personnelles", subtitle: "Votre identité et vos coordonnées." },
+            { id: "transport", title: "Transport vers Dakar", subtitle: "Moyen de transport et options logistiques." },
+            { id: "besoins", title: "Besoins particuliers", subtitle: "Assistance éventuelle et indications utiles." },
+            { id: "urg", title: "Contact d’urgence", subtitle: "Personne à prévenir pendant le pèlerinage." },
+            ...(isMinor ? [{ id: "tut" as const, title: "Autorisation du représentant légal", subtitle: "Obligatoire pour les pèlerins de moins de 18 ans." }] : []),
+            { id: "photo", title: "Photo du badge", subtitle: "Votre photo figure sur votre badge officiel." },
+            { id: "docs", title: "Pièce d’identité (facultatif)", subtitle: "Informations réservées aux personnes habilitées." },
+            { id: "pay", title: "Paiement obligatoire", subtitle: "Règlement via Wave ou Orange Money." },
+            { id: "recap", title: "Confirmation", subtitle: "Relisez votre dossier avant l’envoi et la génération du badge." },
+          ];
+    return base;
+  }, [activeCampaign, isMinor]);
+
+  const currentIndex = Math.max(0, visibleSteps.findIndex((s) => s.id === stepId));
+  const currentStep = visibleSteps[currentIndex] || visibleSteps[0];
+
+  useEffect(() => {
+    if (!visibleSteps.some((s) => s.id === stepId)) {
+      setStepId(visibleSteps[0].id);
+    }
+  }, [visibleSteps, stepId]);
 
   const existing = activeCampaign
     ? records.find((r) => r.uid === user?.id && r.campaignId === activeCampaign.id && r.statut !== "annule" && r.statut !== "annulee")
@@ -465,8 +589,14 @@ export function PelerinRegistrationPage() {
     );
   }
 
-  const totalAmount = activeCampaign.tar_badge + activeCampaign.tar_transport + activeCampaign.tar_hebergement + activeCampaign.tar_repas;
+  const totalAmount =
+    activeCampaign.tar_badge
+    + activeCampaign.tar_transport
+    + (heb ? activeCampaign.tar_hebergement : 0)
+    + (repas ? activeCampaign.tar_repas : 0);
   const activePaymentSlot = meta.pn.find((p) => p.op === payMode && isValidSenegalPhone(p.num) && !p.manual);
+  const selectedParish = PARISHES.find((p) => p.id === Number(parishId));
+  const filteredParishes = deanery ? PARISHES.filter((p) => p.deanery === deanery) : PARISHES;
 
   async function handleRegPhoto(file: File | undefined) {
     if (!file) return;
@@ -474,26 +604,127 @@ export function PelerinRegistrationPage() {
       const dataUrl = await compressBadgePhoto(file);
       setPhoto(dataUrl);
       clearFieldError("photo");
+      setNotice(null);
     } catch (err) {
       setFieldErrors((c) => ({ ...c, photo: err instanceof Error ? err.message : "Photo invalide." }));
     }
   }
 
+  function validateStep(id: RegStepId): boolean {
+    const errs: Record<string, string> = {};
+    const emailRe = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+    if (id === "struct") {
+      if (!parishId) errs.parishId = "Choisissez votre paroisse.";
+      if (cebName.trim().length < 2) errs.cebName = "Saisissez ou choisissez le nom de votre CEB.";
+    }
+
+    if (id === "perso") {
+      if (prenom.trim().length < 2) errs.prenom = "Le prénom est obligatoire (2 caractères minimum).";
+      if (nom.trim().length < 2) errs.nom = "Le nom est obligatoire (2 caractères minimum).";
+      if (!dob) {
+        errs.dob = "La date de naissance est obligatoire.";
+      } else {
+        const a = calculateAge(dob, activeCampaign!.edition_year);
+        if (a === null || a < 0 || a > 110) errs.dob = "Date de naissance invalide.";
+        else if (PILGRIMAGES[activeCampaign!.pel].form === "children" && (a < 5 || a > 18)) {
+          errs.dob = `Ce pèlerinage accueille les enfants de 5 à 18 ans (âge calculé : ${a} ans).`;
+        }
+      }
+      if (!isValidSenegalPhone(tel)) errs.tel = "Saisissez un numéro de téléphone sénégalais valide (ex : 77 123 45 67).";
+      if (wa.trim() && !isValidSenegalPhone(wa)) errs.wa = "Numéro WhatsApp invalide.";
+      if (loc.trim().length < 2) errs.loc = "Indiquez votre quartier ou adresse.";
+      if (email.trim() && !emailRe.test(email.trim())) errs.email = "Adresse e-mail invalide.";
+    }
+
+    if (id === "urg") {
+      if (emergency.trim().length < 2) errs.emergency = "Le nom du contact d’urgence est obligatoire.";
+      if (emergencyLink.trim().length < 2) errs.emergencyLink = "Précisez le lien avec le pèlerin.";
+      if (!isValidSenegalPhone(emergencyPhone)) errs.emergencyPhone = "Saisissez un numéro de téléphone valide pour le contact d’urgence.";
+    }
+
+    if (id === "tut" && isMinor) {
+      if (isChildUnder12 || PILGRIMAGES[activeCampaign!.pel].form === "children") {
+        if (tpre.trim().length < 2) errs.tpre = "Prénom du représentant légal obligatoire.";
+        if (tnom.trim().length < 2) errs.tnom = "Nom du représentant légal obligatoire.";
+        if (!isValidSenegalPhone(ttel)) errs.ttel = "Téléphone du représentant légal invalide.";
+        if (twa.trim() && !isValidSenegalPhone(twa)) errs.twa = "WhatsApp du représentant invalide.";
+        if (tmail.trim() && !emailRe.test(tmail.trim())) errs.tmail = "E-mail du représentant invalide.";
+        if (isChildUnder12) {
+          if (tadr.trim().length < 2) errs.tadr = "Adresse du représentant légal obligatoire.";
+          if (anom.trim().length < 2) errs.anom = "Nom de l’adulte accompagnateur obligatoire.";
+          if (alien.trim().length < 2) errs.alien = "Lien de l’accompagnateur avec l’enfant obligatoire.";
+          if (!isValidSenegalPhone(atel)) errs.atel = "Téléphone de l’accompagnateur invalide.";
+          if (!cons2) errs.cons2 = "Confirmez la prise en charge de l’enfant par l’accompagnateur.";
+        }
+        if (!cons) errs.cons = "Le consentement du représentant légal est obligatoire.";
+        if (sign.trim().length < 3 || (tnom.trim() && !sign.toLowerCase().includes(tnom.trim().toLowerCase()))) {
+          errs.sign = "La signature électronique doit contenir le nom du représentant légal.";
+        }
+      } else {
+        if (pnom.trim().length < 2) errs.pnom = "Nom du parent ou tuteur obligatoire.";
+        if (!isValidSenegalPhone(ptel)) errs.ptel = "Téléphone du parent ou tuteur invalide.";
+        if (!cons) errs.cons = "Le consentement du parent ou tuteur est obligatoire.";
+      }
+    }
+
+    if (id === "photo") {
+      if (!photo) errs.photo = "Ajoutez votre photo d’identité pour générer votre badge officiel.";
+    }
+
+    if (id === "pay") {
+      if (payPayer.trim() && !isValidSenegalPhone(payPayer)) {
+        errs.payPayer = "Numéro du payeur invalide (ex : 77 123 45 67).";
+      }
+      if (payRef.trim().length < 6) {
+        errs.payRef = "Saisissez la référence Wave ou Orange Money (minimum 6 caractères).";
+      }
+    }
+
+    setFieldErrors(errs);
+    if (Object.keys(errs).length > 0) {
+      setNotice({ kind: "error", text: "Merci de corriger les champs signalés avant de continuer." });
+      return false;
+    }
+    setNotice(null);
+    return true;
+  }
+
+  function goNext() {
+    if (!validateStep(currentStep.id)) return;
+    const next = visibleSteps[currentIndex + 1];
+    if (next) {
+      setStepId(next.id);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }
+
+  function goPrev() {
+    setNotice(null);
+    setFieldErrors({});
+    const prev = visibleSteps[currentIndex - 1];
+    if (prev) {
+      setStepId(prev.id);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (currentStep.id !== "recap") {
+      goNext();
+      return;
+    }
     if (!supabaseClient || !user || !activeCampaign) return;
     setNotice(null);
-    if (!isValidSenegalPhone(tel)) return setNotice({ kind: "error", text: "Numéro de téléphone invalide." });
-    if (!parishId || cebName.trim().length < 2) {
-      setFieldErrors((c) => ({
-        ...c,
-        ...(parishId ? {} : { parishId: "Choisissez votre paroisse." }),
-        ...(cebName.trim().length >= 2 ? {} : { cebName: "Saisissez le nom de votre CEB." }),
-      }));
-      return setNotice({ kind: "error", text: "Sélectionnez votre paroisse et saisissez votre CEB." });
+
+    // Re-validate critical steps before final insert
+    for (const st of ["struct", "perso", "urg", ...(isMinor ? ["tut" as const] : []), "photo", "pay"] as RegStepId[]) {
+      if (visibleSteps.some((s) => s.id === st) && !validateStep(st)) {
+        setStepId(st);
+        return;
+      }
     }
-    if (!photo) return setNotice({ kind: "error", text: "Ajoutez votre photo d’identité pour votre badge officiel." });
-    if (payRef.trim().length < 6) return setNotice({ kind: "error", text: "Saisissez la référence Wave ou Orange Money (minimum 6 caractères)." });
 
     setBusy(true);
     try {
@@ -511,6 +742,38 @@ export function PelerinRegistrationPage() {
         date: nowIso,
         status: "pend" as const,
       };
+
+      const tutPayload: Record<string, string | number | boolean> | undefined = isMinor
+        ? isChildUnder12 || PILGRIMAGES[activeCampaign.pel].form === "children"
+          ? {
+              kind: "enfant",
+              prenom: tpre.trim(),
+              nom: tnom.trim().toUpperCase(),
+              lien: tlien,
+              tel: normalizePhone(ttel),
+              wa: normalizePhone(twa),
+              adr: tadr.trim(),
+              email: tmail.trim().toLowerCase(),
+              acc: anom.trim(),
+              accLien: alien.trim(),
+              accTel: normalizePhone(atel),
+              consent: cons,
+              consent2: cons2,
+              sign: sign.trim(),
+              date: nowIso,
+            }
+          : {
+              kind: "mineur",
+              nom: pnom.trim(),
+              tel: normalizePhone(ptel),
+              acc: acc.trim(),
+              consent: cons,
+              date: nowIso,
+            }
+        : undefined;
+
+      const effectiveTransport = PILGRIMAGES[activeCampaign.pel].transport === "bus" ? "bus" : transport;
+
       const { error } = await supabaseClient.from("pilgrims").insert({
         code,
         user_id: user.id,
@@ -522,15 +785,27 @@ export function PelerinRegistrationPage() {
         sexe,
         dob,
         tel: normalizePhone(tel),
-        email: user.email || "",
+        wa: wa.trim() ? normalizePhone(wa) : "",
+        loc: loc.trim(),
+        email: (email || user.email || "").trim().toLowerCase(),
         parish_id: Number(parishId),
         ceb_id: resolvedCeb.id,
         ceb: resolvedCeb.nom,
-        transport,
+        groupe: groupe.trim(),
+        transport: effectiveTransport,
+        heb,
+        repas,
+        mob,
+        enf,
+        allerg: allerg.trim(),
+        trait: trait.trim(),
         cu: emergency.trim(),
+        culien: emergencyLink.trim(),
         cutel: normalizePhone(emergencyPhone),
+        cu2: emergency2.trim(),
         piece,
         piecen: pieceNumber.trim(),
+        tut: tutPayload || null,
         photo: photo || null,
         paiement: payMode,
         dpay: dpayPayload,
@@ -550,15 +825,27 @@ export function PelerinRegistrationPage() {
         sexe,
         dob,
         tel: normalizePhone(tel),
-        email: user.email || "",
+        wa: wa.trim() ? normalizePhone(wa) : undefined,
+        loc: loc.trim() || undefined,
+        email: (email || user.email || "").trim().toLowerCase(),
         par: Number(parishId),
         cebId: resolvedCeb.id,
         ceb: resolvedCeb.nom,
-        transport,
+        groupe: groupe.trim() || undefined,
+        transport: effectiveTransport,
+        heb,
+        repas,
+        mob,
+        enf,
+        allerg: allerg.trim() || undefined,
+        trait: trait.trim() || undefined,
         cu: emergency.trim(),
+        culien: emergencyLink.trim(),
         cutel: normalizePhone(emergencyPhone),
-        piece,
-        piecen: pieceNumber.trim(),
+        cu2: emergency2.trim() || undefined,
+        piece: piece || undefined,
+        piecen: pieceNumber.trim() || undefined,
+        tut: tutPayload,
         photo: photo || undefined,
         paiement: payMode,
         dpay: dpayPayload,
@@ -585,123 +872,517 @@ export function PelerinRegistrationPage() {
     <div className="react-page react-content">
       <div className="react-page-title">
         <span className="react-eyebrow">CAMPAGNE OUVERTE · {activeCampaign.title}</span>
-        <h1>Formulaire d’inscription au pèlerinage</h1>
-        <p className="mu">Montant à régler par Wave ou Orange Money : <b>{formatMoney(totalAmount)}</b>. Votre responsable CEB validera votre inscription après réception du paiement.</p>
+        <h1>Inscription au pèlerinage</h1>
+        <p className="mu">
+          Étape {currentIndex + 1} sur {visibleSteps.length} — Montant actuel : <b>{formatMoney(totalAmount)}</b>.
+          Votre badge officiel sera généré dès la confirmation.
+        </p>
       </div>
 
-      <section className="react-card">
-        {notice && <div className={`react-notice ${notice.kind}`}>{notice.text}</div>}
-        <p className="mu" style={{ marginTop: 0, fontSize: 13 }}>Les champs marqués d’un * sont obligatoires.</p>
+      {/* Stepper */}
+      <nav className="react-stepper" aria-label="Étapes de l’inscription">
+        {visibleSteps.map((s, idx) => {
+          const isDone = idx < currentIndex;
+          const isCurrent = idx === currentIndex;
+          return (
+            <button
+              key={s.id}
+              type="button"
+              className={`react-step-dot${isDone ? " done" : ""}${isCurrent ? " current" : ""}`}
+              disabled={idx > currentIndex}
+              onClick={() => {
+                if (idx < currentIndex) {
+                  setNotice(null);
+                  setFieldErrors({});
+                  setStepId(s.id);
+                }
+              }}
+              title={s.title}
+              aria-current={isCurrent ? "step" : undefined}
+            >
+              <span>{isDone ? "✓" : idx + 1}</span>
+              <small>{s.title}</small>
+            </button>
+          );
+        })}
+      </nav>
+
+      <section className="react-card react-form-card">
+        <div className="react-step-heading">
+          <span className="react-eyebrow">ÉTAPE {currentIndex + 1} / {visibleSteps.length}</span>
+          <h2>{currentStep.title}</h2>
+          <p className="mu">{currentStep.subtitle}</p>
+        </div>
+
+        {notice && <div className={`react-notice ${notice.kind}`} role="alert">{notice.text}</div>}
+
         <form className="react-form" onSubmit={(e) => void submit(e)} noValidate>
-          <div className="react-form-row">
-            <label>Paroisse *
-              <select required value={parishId} aria-invalid={Boolean(fieldErrors.parishId)} aria-describedby={fieldErrors.parishId ? "reg-parish-error" : undefined} onChange={(e) => { setParishId(e.target.value); clearFieldError("parishId"); clearFieldError("cebName"); }}>
-                <option value="">Choisir une paroisse</option>
-                {PARISHES.map((p) => <option key={p.id} value={p.id}>{p.name} — {p.locality}</option>)}
-              </select>
-            </label>
-            <label>CEB (Communauté) *
-              <input
-                type="text"
-                required
-                list="reg-ceb-suggestions"
-                value={cebName}
-                aria-invalid={Boolean(fieldErrors.cebName)}
-                aria-describedby={fieldErrors.cebName ? "reg-ceb-error" : undefined}
-                onChange={(e) => { setCebName(e.target.value); clearFieldError("cebName"); }}
-                placeholder="Saisissez votre CEB (ex : Saint Michel)"
-              />
-              <datalist id="reg-ceb-suggestions">
-                {cebs.map((c) => <option key={c.id} value={c.nom} />)}
-              </datalist>
-            </label>
-          </div>
-          {fieldErrors.parishId && <p id="reg-parish-error" className="react-field-error" role="alert">{fieldErrors.parishId}</p>}
-          {fieldErrors.cebName && <p id="reg-ceb-error" className="react-field-error" role="alert">{fieldErrors.cebName}</p>}
-          <div className="react-form-row">
-            <label>Prénom *<input required value={prenom} aria-invalid={Boolean(fieldErrors.prenom)} aria-describedby={fieldErrors.prenom ? "reg-prenom-error" : undefined} onChange={(e) => { setPrenom(e.target.value); clearFieldError("prenom"); }} /></label>
-            <label>Nom *<input required value={nom} aria-invalid={Boolean(fieldErrors.nom)} aria-describedby={fieldErrors.nom ? "reg-nom-error" : undefined} onChange={(e) => { setNom(e.target.value); clearFieldError("nom"); }} /></label>
-          </div>
-          {fieldErrors.prenom && <p id="reg-prenom-error" className="react-field-error" role="alert">{fieldErrors.prenom}</p>}
-          {fieldErrors.nom && <p id="reg-nom-error" className="react-field-error" role="alert">{fieldErrors.nom}</p>}
-          <div className="react-form-row">
-            <label>Date de naissance *<input type="date" required value={dob} aria-invalid={Boolean(fieldErrors.dob)} aria-describedby={fieldErrors.dob ? "reg-dob-error" : undefined} onChange={(e) => { setDob(e.target.value); clearFieldError("dob"); }} /></label>
-            <label>Sexe *
-              <select value={sexe} onChange={(e) => setSexe(e.target.value as "M" | "F")}>
-                <option value="M">Masculin</option>
-                <option value="F">Féminin</option>
-              </select>
-            </label>
-            <label>Téléphone *<input required value={tel} aria-invalid={Boolean(fieldErrors.tel)} aria-describedby={fieldErrors.tel ? "reg-tel-error" : undefined} onChange={(e) => { setTel(e.target.value); clearFieldError("tel"); }} placeholder="77 123 45 67" /></label>
-          </div>
-          {fieldErrors.dob && <p id="reg-dob-error" className="react-field-error" role="alert">{fieldErrors.dob}</p>}
-          {fieldErrors.tel && <p id="reg-tel-error" className="react-field-error" role="alert">{fieldErrors.tel}</p>}
-          <div className="react-form-row">
-            <label>Transport *
-              <select value={transport} onChange={(e) => setTransport(e.target.value as "bus" | "bateau")}>
-                <option value="bus">Bus</option>
-                <option value="bateau">Bateau</option>
-              </select>
-            </label>
-            <label>Pièce d’identité
-              <select value={piece} onChange={(e) => setPiece(e.target.value)}>
-                <option value="CNI">CNI</option>
-                <option value="Passeport">Passeport</option>
-                <option value="Extrait">Extrait de naissance</option>
-              </select>
-            </label>
-            <label>Numéro de pièce<input value={pieceNumber} onChange={(e) => setPieceNumber(e.target.value)} /></label>
-          </div>
-          <div className="react-form-row">
-            <label>Contact d’urgence<input value={emergency} onChange={(e) => setEmergency(e.target.value)} placeholder="Nom complet" /></label>
-            <label>Téléphone d’urgence<input value={emergencyPhone} aria-invalid={Boolean(fieldErrors.emergencyPhone)} aria-describedby={fieldErrors.emergencyPhone ? "reg-emergency-phone-error" : undefined} onChange={(e) => { setEmergencyPhone(e.target.value); clearFieldError("emergencyPhone"); }} placeholder="77 000 00 00" /></label>
-          </div>
-          {fieldErrors.emergencyPhone && <p id="reg-emergency-phone-error" className="react-field-error" role="alert">{fieldErrors.emergencyPhone}</p>}
-
-          <div className="react-subsection">
-            <h3>Photo pour le badge officiel *</h3>
-            <p className="mu">Choisissez une photo portrait claire. Elle sera imprimée sur votre badge de pèlerin.</p>
-            <div style={{ display: "flex", gap: "1rem", alignItems: "center", flexWrap: "wrap" }}>
-              {photo && <img src={photo} alt="Aperçu du badge" className="react-photo-preview" style={{ marginTop: 0 }} />}
-              <label className="btn sec react-file-button" style={{ width: "fit-content" }}>
-                {photo ? "Changer la photo" : "Choisir une photo"}
-                <input
-                  type="file"
-                  accept="image/*"
+          {currentStep.id === "struct" && (
+            <>
+              <div className="react-form-row">
+                <label>
+                  Diocèse
+                  <input disabled value="Diocèse de Ziguinchor" />
+                </label>
+                <label>
+                  Doyenné
+                  <select
+                    value={deanery}
+                    onChange={(e) => {
+                      setDeanery(e.target.value);
+                      setParishId("");
+                      setCebName("");
+                    }}
+                  >
+                    <option value="">Tous les doyennés</option>
+                    {DEANERIES.map((d) => (
+                      <option key={d} value={d}>Doyenné de {d}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <label>
+                Paroisse * <span className="mu">({filteredParishes.length} paroisses)</span>
+                <select
+                  required
+                  value={parishId}
+                  aria-invalid={Boolean(fieldErrors.parishId)}
                   onChange={(e) => {
-                    void handleRegPhoto(e.target.files?.[0]);
-                    e.target.value = "";
+                    const nextId = e.target.value;
+                    setParishId(nextId);
+                    setCebName("");
+                    const found = PARISHES.find((p) => p.id === Number(nextId));
+                    if (found) setDeanery(found.deanery);
+                    clearFieldError("parishId");
+                    clearFieldError("cebName");
                   }}
-                />
+                >
+                  <option value="">— Choisir votre paroisse —</option>
+                  {DEANERIES.filter((d) => !deanery || d === deanery).map((d) => (
+                    <optgroup key={d} label={`Doyenné de ${d}`}>
+                      {PARISHES.filter((p) => p.deanery === d).map((p) => (
+                        <option key={p.id} value={p.id}>{p.name} — {p.locality}</option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
               </label>
-            </div>
-            {fieldErrors.photo && <p className="react-field-error" role="alert">{fieldErrors.photo}</p>}
-          </div>
-
-          <hr />
-          <h3>Paiement Mobile Money (Wave ou Orange Money)</h3>
-          {activePaymentSlot && (
-            <p className="mu">Envoyez <b>{formatMoney(totalAmount)}</b> au numéro {payMode === "wave" ? "Wave" : "Orange Money"} : <b>{formatPhone(activePaymentSlot.num)}</b> ({activePaymentSlot.label || "Trésorerie"}).</p>
+              {fieldErrors.parishId && <p className="react-field-error" role="alert">{fieldErrors.parishId}</p>}
+              <label>
+                CEB (Communauté ecclésiale de base) *
+                <input
+                  type="text"
+                  required
+                  list="reg-ceb-suggestions"
+                  value={cebName}
+                  aria-invalid={Boolean(fieldErrors.cebName)}
+                  onChange={(e) => {
+                    setCebName(e.target.value);
+                    clearFieldError("cebName");
+                  }}
+                  placeholder="Choisir ou saisir le nom de la CEB"
+                />
+                <datalist id="reg-ceb-suggestions">
+                  {cebs.map((c) => <option key={c.id} value={c.nom} />)}
+                </datalist>
+              </label>
+              {fieldErrors.cebName && <p className="react-field-error" role="alert">{fieldErrors.cebName}</p>}
+              <label>
+                Groupe, mouvement ou association (facultatif)
+                <input value={groupe} onChange={(e) => setGroupe(e.target.value)} placeholder="Ex : Chorale, CV-AV, JEC…" />
+              </label>
+              <p className="react-field-hint">Choisissez directement votre paroisse : le doyenné est renseigné automatiquement.</p>
+            </>
           )}
-          <div className="react-form-row">
-            <label>Moyen de paiement *
-              <select value={payMode} onChange={(e) => setPayMode(e.target.value as "wave" | "orange_money")}>
-                <option value="wave">Wave</option>
-                <option value="orange_money">Orange Money</option>
-              </select>
-            </label>
-            <label>Référence de transaction *
-              <input required minLength={6} maxLength={40} value={payRef} aria-invalid={Boolean(fieldErrors.payRef)} aria-describedby={fieldErrors.payRef ? "reg-payref-error" : undefined} onChange={(e) => { setPayRef(e.target.value); clearFieldError("payRef"); }} placeholder="Ex : TXN-987654" />
-            </label>
-            <label>Numéro payeur
-              <input value={payPayer} aria-invalid={Boolean(fieldErrors.payPayer)} aria-describedby={fieldErrors.payPayer ? "reg-paypayer-error" : undefined} onChange={(e) => { setPayPayer(e.target.value); clearFieldError("payPayer"); }} placeholder="77 000 00 00" />
-            </label>
+
+          {currentStep.id === "perso" && (
+            <>
+              <div className="react-form-row">
+                <label>
+                  Prénom *
+                  <input required value={prenom} aria-invalid={Boolean(fieldErrors.prenom)} onChange={(e) => { setPrenom(e.target.value); clearFieldError("prenom"); }} placeholder="Ex : Marie" />
+                </label>
+                <label>
+                  Nom *
+                  <input required value={nom} aria-invalid={Boolean(fieldErrors.nom)} onChange={(e) => { setNom(e.target.value); clearFieldError("nom"); }} placeholder="Ex : Diatta" />
+                </label>
+              </div>
+              {fieldErrors.prenom && <p className="react-field-error" role="alert">{fieldErrors.prenom}</p>}
+              {fieldErrors.nom && <p className="react-field-error" role="alert">{fieldErrors.nom}</p>}
+              <div className="react-form-row">
+                <label>
+                  Sexe *
+                  <select value={sexe} onChange={(e) => setSexe(e.target.value as "M" | "F")}>
+                    <option value="M">Masculin</option>
+                    <option value="F">Féminin</option>
+                  </select>
+                </label>
+                <label>
+                  Date de naissance *
+                  <input type="date" required value={dob} aria-invalid={Boolean(fieldErrors.dob)} onChange={(e) => { setDob(e.target.value); clearFieldError("dob"); }} />
+                </label>
+              </div>
+              {fieldErrors.dob && <p className="react-field-error" role="alert">{fieldErrors.dob}</p>}
+              <div className="react-notice info" style={{ margin: 0 }}>
+                {computedAge !== null && computedAge >= 0 ? (
+                  <>
+                    Tranche d’âge : <b>{ageBracketLabel(computedAge)}</b> ({computedAge} ans)
+                    {computedAge < 18 && " — L’étape « Autorisation du représentant légal » sera ajoutée automatiquement."}
+                  </>
+                ) : (
+                  "La tranche d’âge est calculée automatiquement à partir de votre date de naissance."
+                )}
+              </div>
+              <div className="react-form-row">
+                <label>
+                  Téléphone *
+                  <input required value={tel} aria-invalid={Boolean(fieldErrors.tel)} onChange={(e) => { setTel(e.target.value); clearFieldError("tel"); }} placeholder="77 123 45 67" />
+                </label>
+                <label>
+                  WhatsApp (facultatif)
+                  <input value={wa} aria-invalid={Boolean(fieldErrors.wa)} onChange={(e) => { setWa(e.target.value); clearFieldError("wa"); }} placeholder="77 123 45 67" />
+                </label>
+              </div>
+              {fieldErrors.tel && <p className="react-field-error" role="alert">{fieldErrors.tel}</p>}
+              {fieldErrors.wa && <p className="react-field-error" role="alert">{fieldErrors.wa}</p>}
+              <div className="react-form-row">
+                <label>
+                  Quartier ou adresse *
+                  <input required value={loc} aria-invalid={Boolean(fieldErrors.loc)} onChange={(e) => { setLoc(e.target.value); clearFieldError("loc"); }} placeholder="Ex : Néma, Ziguinchor" />
+                </label>
+                <label>
+                  E-mail (facultatif)
+                  <input type="email" value={email} aria-invalid={Boolean(fieldErrors.email)} onChange={(e) => { setEmail(e.target.value); clearFieldError("email"); }} placeholder="nom@exemple.com" />
+                </label>
+              </div>
+              {fieldErrors.loc && <p className="react-field-error" role="alert">{fieldErrors.loc}</p>}
+              {fieldErrors.email && <p className="react-field-error" role="alert">{fieldErrors.email}</p>}
+            </>
+          )}
+
+          {currentStep.id === "transport" && (
+            <>
+              <label>
+                Moyen de transport pour se rendre à Dakar *
+                <select value={transport} onChange={(e) => setTransport(e.target.value as "bus" | "bateau")}>
+                  <option value="bus">Bus</option>
+                  {PILGRIMAGES[activeCampaign.pel].transport !== "bus" && <option value="bateau">Bateau</option>}
+                </select>
+              </label>
+              <div className="react-check-list">
+                <label className="react-check">
+                  <input type="checkbox" checked={heb} onChange={(e) => setHeb(e.target.checked)} />
+                  <span>
+                    J’ai besoin d’hébergement
+                    {activeCampaign.tar_hebergement > 0 && ` (+ ${formatMoney(activeCampaign.tar_hebergement)})`}
+                  </span>
+                </label>
+                <label className="react-check">
+                  <input type="checkbox" checked={repas} onChange={(e) => setRepas(e.target.checked)} />
+                  <span>
+                    J’ai besoin de repas
+                    {activeCampaign.tar_repas > 0 && ` (+ ${formatMoney(activeCampaign.tar_repas)})`}
+                  </span>
+                </label>
+              </div>
+            </>
+          )}
+
+          {currentStep.id === "besoins" && (
+            <>
+              <div className="react-check-list">
+                <label className="react-check">
+                  <input type="checkbox" checked={mob} onChange={(e) => setMob(e.target.checked)} />
+                  <span>Assistance à la mobilité</span>
+                </label>
+                <label className="react-check">
+                  <input type="checkbox" checked={enf} onChange={(e) => setEnf(e.target.checked)} />
+                  <span>Enfant accompagné</span>
+                </label>
+              </div>
+              <label>
+                Allergies (facultatif, accès restreint)
+                <input value={allerg} onChange={(e) => setAllerg(e.target.value)} placeholder="Ex : arachide, médicament…" />
+              </label>
+              <label>
+                Traitement ou autre indication (facultatif)
+                <textarea rows={2} value={trait} onChange={(e) => setTrait(e.target.value)} placeholder="Précisions utiles pour l’équipe médicale" />
+              </label>
+            </>
+          )}
+
+          {currentStep.id === "urg" && (
+            <>
+              <div className="react-form-row">
+                <label>
+                  Nom et prénom *
+                  <input required value={emergency} aria-invalid={Boolean(fieldErrors.emergency)} onChange={(e) => { setEmergency(e.target.value); clearFieldError("emergency"); }} placeholder="Nom complet" />
+                </label>
+                <label>
+                  Lien avec le pèlerin *
+                  <input required value={emergencyLink} aria-invalid={Boolean(fieldErrors.emergencyLink)} onChange={(e) => { setEmergencyLink(e.target.value); clearFieldError("emergencyLink"); }} placeholder="Ex : Père, mère, conjoint…" />
+                </label>
+              </div>
+              {fieldErrors.emergency && <p className="react-field-error" role="alert">{fieldErrors.emergency}</p>}
+              {fieldErrors.emergencyLink && <p className="react-field-error" role="alert">{fieldErrors.emergencyLink}</p>}
+              <div className="react-form-row">
+                <label>
+                  Téléphone *
+                  <input required value={emergencyPhone} aria-invalid={Boolean(fieldErrors.emergencyPhone)} onChange={(e) => { setEmergencyPhone(e.target.value); clearFieldError("emergencyPhone"); }} placeholder="77 123 45 67" />
+                </label>
+                <label>
+                  Second contact (facultatif)
+                  <input value={emergency2} onChange={(e) => setEmergency2(e.target.value)} placeholder="Nom et téléphone" />
+                </label>
+              </div>
+              {fieldErrors.emergencyPhone && <p className="react-field-error" role="alert">{fieldErrors.emergencyPhone}</p>}
+            </>
+          )}
+
+          {currentStep.id === "tut" && (
+            isChildUnder12 || PILGRIMAGES[activeCampaign.pel].form === "children" ? (
+              <>
+                <div className="react-notice info" style={{ margin: 0 }}>
+                  {isChildUnder12
+                    ? "Enfant de moins de 12 ans : une autorisation complète du représentant légal et la désignation d’un adulte accompagnateur sont obligatoires."
+                    : "Participant de moins de 18 ans : l’autorisation d’un parent ou tuteur légal est obligatoire."}
+                </div>
+                <h3>Représentant légal (père, mère ou tuteur)</h3>
+                <div className="react-form-row">
+                  <label>Prénom *<input value={tpre} aria-invalid={Boolean(fieldErrors.tpre)} onChange={(e) => { setTpre(e.target.value); clearFieldError("tpre"); }} /></label>
+                  <label>Nom *<input value={tnom} aria-invalid={Boolean(fieldErrors.tnom)} onChange={(e) => { setTnom(e.target.value); clearFieldError("tnom"); }} /></label>
+                </div>
+                {fieldErrors.tpre && <p className="react-field-error" role="alert">{fieldErrors.tpre}</p>}
+                {fieldErrors.tnom && <p className="react-field-error" role="alert">{fieldErrors.tnom}</p>}
+                <div className="react-form-row">
+                  <label>Lien avec l’enfant *
+                    <select value={tlien} onChange={(e) => setTlien(e.target.value)}>
+                      {TUTOR_LINKS.map(([val, label]) => <option key={val} value={val}>{label}</option>)}
+                    </select>
+                  </label>
+                  <label>Téléphone *<input value={ttel} aria-invalid={Boolean(fieldErrors.ttel)} onChange={(e) => { setTtel(e.target.value); clearFieldError("ttel"); }} placeholder="77 123 45 67" /></label>
+                </div>
+                {fieldErrors.ttel && <p className="react-field-error" role="alert">{fieldErrors.ttel}</p>}
+                <div className="react-form-row">
+                  <label>WhatsApp (facultatif)<input value={twa} onChange={(e) => { setTwa(e.target.value); clearFieldError("twa"); }} placeholder="77 123 45 67" /></label>
+                  <label>E-mail (facultatif)<input type="email" value={tmail} onChange={(e) => { setTmail(e.target.value); clearFieldError("tmail"); }} /></label>
+                </div>
+                {fieldErrors.twa && <p className="react-field-error" role="alert">{fieldErrors.twa}</p>}
+                {fieldErrors.tmail && <p className="react-field-error" role="alert">{fieldErrors.tmail}</p>}
+                {isChildUnder12 && (
+                  <>
+                    <label>Adresse du représentant légal *<input value={tadr} aria-invalid={Boolean(fieldErrors.tadr)} onChange={(e) => { setTadr(e.target.value); clearFieldError("tadr"); }} /></label>
+                    {fieldErrors.tadr && <p className="react-field-error" role="alert">{fieldErrors.tadr}</p>}
+                    <h3>Adulte accompagnateur pendant le pèlerinage</h3>
+                    <div className="react-form-row">
+                      <label>Nom complet *<input value={anom} aria-invalid={Boolean(fieldErrors.anom)} onChange={(e) => { setAnom(e.target.value); clearFieldError("anom"); }} /></label>
+                      <label>Lien avec l’enfant *<input value={alien} aria-invalid={Boolean(fieldErrors.alien)} onChange={(e) => { setAlien(e.target.value); clearFieldError("alien"); }} placeholder="Ex : oncle, catéchiste…" /></label>
+                    </div>
+                    {fieldErrors.anom && <p className="react-field-error" role="alert">{fieldErrors.anom}</p>}
+                    {fieldErrors.alien && <p className="react-field-error" role="alert">{fieldErrors.alien}</p>}
+                    <label>Téléphone de l’accompagnateur *<input value={atel} aria-invalid={Boolean(fieldErrors.atel)} onChange={(e) => { setAtel(e.target.value); clearFieldError("atel"); }} placeholder="77 123 45 67" /></label>
+                    {fieldErrors.atel && <p className="react-field-error" role="alert">{fieldErrors.atel}</p>}
+                  </>
+                )}
+                <h3>Accord et responsabilité</h3>
+                <div className="react-check-list">
+                  <label className="react-check">
+                    <input type="checkbox" checked={cons} onChange={(e) => { setCons(e.target.checked); clearFieldError("cons"); }} />
+                    <span>Je confirme être le représentant légal de l’enfant et j’autorise sa participation au pèlerinage.</span>
+                  </label>
+                  {isChildUnder12 && (
+                    <label className="react-check">
+                      <input type="checkbox" checked={cons2} onChange={(e) => { setCons2(e.target.checked); clearFieldError("cons2"); }} />
+                      <span>J’atteste que les informations fournies sont exactes et je confie l’enfant à l’accompagnateur désigné.</span>
+                    </label>
+                  )}
+                </div>
+                {fieldErrors.cons && <p className="react-field-error" role="alert">{fieldErrors.cons}</p>}
+                {fieldErrors.cons2 && <p className="react-field-error" role="alert">{fieldErrors.cons2}</p>}
+                <label>Signature électronique : saisissez votre nom complet *
+                  <input value={sign} aria-invalid={Boolean(fieldErrors.sign)} onChange={(e) => { setSign(e.target.value); clearFieldError("sign"); }} placeholder={tnom ? `Ex : ${tpre} ${tnom}` : "Nom complet du représentant"} />
+                </label>
+                {fieldErrors.sign && <p className="react-field-error" role="alert">{fieldErrors.sign}</p>}
+              </>
+            ) : (
+              <>
+                <div className="react-notice info" style={{ margin: 0 }}>
+                  Participant de moins de 18 ans : l’autorisation d’un parent ou tuteur légal est obligatoire.
+                </div>
+                <label>Nom du parent ou tuteur *<input value={pnom} aria-invalid={Boolean(fieldErrors.pnom)} onChange={(e) => { setPnom(e.target.value); clearFieldError("pnom"); }} /></label>
+                {fieldErrors.pnom && <p className="react-field-error" role="alert">{fieldErrors.pnom}</p>}
+                <div className="react-form-row">
+                  <label>Téléphone du parent *<input value={ptel} aria-invalid={Boolean(fieldErrors.ptel)} onChange={(e) => { setPtel(e.target.value); clearFieldError("ptel"); }} placeholder="77 123 45 67" /></label>
+                  <label>Accompagnateur, si différent<input value={acc} onChange={(e) => setAcc(e.target.value)} /></label>
+                </div>
+                {fieldErrors.ptel && <p className="react-field-error" role="alert">{fieldErrors.ptel}</p>}
+                <div className="react-check-list">
+                  <label className="react-check">
+                    <input type="checkbox" checked={cons} onChange={(e) => { setCons(e.target.checked); clearFieldError("cons"); }} />
+                    <span>Le parent ou tuteur autorise explicitement la participation au pèlerinage.</span>
+                  </label>
+                </div>
+                {fieldErrors.cons && <p className="react-field-error" role="alert">{fieldErrors.cons}</p>}
+              </>
+            )
+          )}
+
+          {currentStep.id === "photo" && (
+            <>
+              <div className="react-notice info" style={{ margin: 0 }}>
+                Votre photo figure sur votre badge officiel : elle permet aux responsables de vérifier votre identité et protège contre l’usurpation. Visage de face, bien visible.
+              </div>
+              <div className="react-photo-step">
+                {photo ? (
+                  <img src={photo} alt="Aperçu du badge" className="react-photo-preview" style={{ marginTop: 0 }} />
+                ) : (
+                  <div className="react-photo-placeholder" aria-hidden="true">👤</div>
+                )}
+                <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap", alignItems: "center" }}>
+                  <label className="btn react-file-button" style={{ margin: 0 }}>
+                    📷 Prendre une photo
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="user"
+                      onChange={(e) => {
+                        void handleRegPhoto(e.target.files?.[0]);
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
+                  <label className="btn sec react-file-button" style={{ margin: 0 }}>
+                    🖼️ Choisir dans la galerie
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => {
+                        void handleRegPhoto(e.target.files?.[0]);
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
+                  {photo && (
+                    <button type="button" className="react-text-button" onClick={() => setPhoto("")}>
+                      Retirer la photo
+                    </button>
+                  )}
+                </div>
+              </div>
+              {fieldErrors.photo && <p className="react-field-error" role="alert">{fieldErrors.photo}</p>}
+            </>
+          )}
+
+          {currentStep.id === "docs" && (
+            <>
+              <div className="react-form-row">
+                <label>
+                  Type de pièce d’identité
+                  <select value={piece} onChange={(e) => setPiece(e.target.value)}>
+                    <option value="">— Non renseigné —</option>
+                    <option value="CNI">Carte nationale d’identité (CNI)</option>
+                    <option value="Passeport">Passeport</option>
+                    <option value="Extrait">Extrait de naissance</option>
+                    <option value="Autre">Autre</option>
+                  </select>
+                </label>
+                <label>
+                  Numéro de la pièce
+                  <input value={pieceNumber} onChange={(e) => setPieceNumber(e.target.value)} placeholder="Numéro facultatif" />
+                </label>
+              </div>
+              <p className="react-field-hint">Ces informations sont facultatives et réservées aux personnes habilitées.</p>
+            </>
+          )}
+
+          {currentStep.id === "pay" && (
+            <>
+              <div className="react-notice info" style={{ margin: 0 }}>
+                Le paiement en ligne est <b>obligatoire</b> avant la clôture des inscriptions. Montant à régler :{" "}
+                <b>{totalAmount > 0 ? formatMoney(totalAmount) : "à définir"}</b>. Votre inscription sera validée après confirmation de votre paiement par votre responsable de CEB.
+              </div>
+              <label>
+                Choisissez Wave ou Orange Money *
+                <select value={payMode} onChange={(e) => setPayMode(e.target.value as "wave" | "orange_money")}>
+                  <option value="wave">Wave</option>
+                  <option value="orange_money">Orange Money</option>
+                </select>
+              </label>
+              {activePaymentSlot && (
+                <div className="react-payment-number">
+                  <b>Numéro {payMode === "wave" ? "Wave" : "Orange Money"} : {formatPhone(activePaymentSlot.num)}</b>
+                  <p>{activePaymentSlot.label || "Trésorerie"} — Envoyez {formatMoney(totalAmount)}, puis saisissez la référence ci-dessous.</p>
+                </div>
+              )}
+              <div className="react-form-row">
+                <label>
+                  Numéro avec lequel vous avez payé *
+                  <input value={payPayer} aria-invalid={Boolean(fieldErrors.payPayer)} onChange={(e) => { setPayPayer(e.target.value); clearFieldError("payPayer"); }} placeholder="77 123 45 67" />
+                </label>
+                <label>
+                  Référence (ID) de la transaction *
+                  <input required minLength={6} maxLength={40} value={payRef} aria-invalid={Boolean(fieldErrors.payRef)} onChange={(e) => { setPayRef(e.target.value); clearFieldError("payRef"); }} placeholder="Ex : T250526.1234.A12345" />
+                </label>
+              </div>
+              {fieldErrors.payPayer && <p className="react-field-error" role="alert">{fieldErrors.payPayer}</p>}
+              {fieldErrors.payRef && <p className="react-field-error" role="alert">{fieldErrors.payRef}</p>}
+              <p className="react-field-hint">Envoyez le montant au numéro affiché, puis saisissez la référence reçue par SMS ou dans l’application.</p>
+            </>
+          )}
+
+          {currentStep.id === "recap" && (
+            <>
+              <div className="react-notice ok" style={{ margin: 0 }}>
+                Vérifiez attentivement vos informations. Dès la confirmation, votre badge officiel sera généré et téléchargé automatiquement.
+              </div>
+              <table className="rc react-recap-table">
+                <tbody>
+                  <tr><td>Pèlerinage</td><td><b>{activeCampaign.title}</b> ({activeCampaign.edition_year})</td></tr>
+                  <tr><td>Diocèse / Doyenné</td><td>Diocèse de Ziguinchor · Doyenné de {selectedParish?.deanery || deanery || "—"}</td></tr>
+                  <tr><td>Paroisse / CEB</td><td>{selectedParish ? `${selectedParish.name} — ${selectedParish.locality}` : "—"} · <b>{cebName}</b></td></tr>
+                  {groupe && <tr><td>Groupe / mouvement</td><td>{groupe}</td></tr>}
+                  <tr><td>Prénom et nom</td><td><b>{prenom} {nom.toUpperCase()}</b></td></tr>
+                  <tr><td>Sexe &amp; naissance</td><td>{sexe === "M" ? "Masculin" : "Féminin"} · {dob}{computedAge !== null ? ` (${ageBracketLabel(computedAge)}, ${computedAge} ans)` : ""}</td></tr>
+                  <tr><td>Téléphone / WhatsApp</td><td>{formatPhone(tel)}{wa ? ` · WA : ${formatPhone(wa)}` : ""}</td></tr>
+                  <tr><td>Quartier / adresse</td><td>{loc || "—"}</td></tr>
+                  {email && <tr><td>E-mail</td><td>{email}</td></tr>}
+                  <tr><td>Transport &amp; options</td><td>{transport === "bateau" ? "Bateau" : "Bus"}{heb ? " · Hébergement" : ""}{repas ? " · Repas" : ""}</td></tr>
+                  {(mob || enf || allerg || trait) && (
+                    <tr>
+                      <td>Besoins particuliers</td>
+                      <td>{[mob ? "Assistance mobilité" : "", enf ? "Enfant accompagné" : "", allerg ? `Allergies : ${allerg}` : "", trait ? `Traitement : ${trait}` : ""].filter(Boolean).join(" · ")}</td>
+                    </tr>
+                  )}
+                  <tr><td>Contact d’urgence</td><td>{emergency} ({emergencyLink}) · {formatPhone(emergencyPhone)}{emergency2 ? ` · ${emergency2}` : ""}</td></tr>
+                  {isMinor && (
+                    <tr>
+                      <td>Représentant légal</td>
+                      <td>{isChildUnder12 ? `${tpre} ${tnom} · ${formatPhone(ttel)} · Accompagnateur : ${anom} (${formatPhone(atel)})` : `${pnom} · ${formatPhone(ptel)}`}</td>
+                    </tr>
+                  )}
+                  <tr><td>Photo du badge</td><td>{photo ? "Ajoutée ✓" : "Non ajoutée"}</td></tr>
+                  {(piece || pieceNumber) && <tr><td>Pièce d’identité</td><td>{[piece, pieceNumber].filter(Boolean).join(" — ")}</td></tr>}
+                  <tr><td>Paiement</td><td>{payMode === "wave" ? "Wave" : "Orange Money"} · Réf. <b>{payRef}</b> · {formatMoney(totalAmount)}</td></tr>
+                </tbody>
+              </table>
+            </>
+          )}
+
+          <div className="react-step-actions">
+            {currentIndex > 0 && (
+              <button className="btn sec" type="button" disabled={busy} onClick={goPrev}>
+                Retour
+              </button>
+            )}
+            <button className="btn" type="submit" disabled={busy}>
+              {currentStep.id === "recap"
+                ? (busy ? "Enregistrement & génération du badge…" : "Confirmer l’inscription")
+                : "Continuer"}
+            </button>
           </div>
-          {fieldErrors.payRef && <p id="reg-payref-error" className="react-field-error" role="alert">{fieldErrors.payRef}</p>}
-          {fieldErrors.payPayer && <p id="reg-paypayer-error" className="react-field-error" role="alert">{fieldErrors.payPayer}</p>}
-          <button className="btn" disabled={busy}>{busy ? "Enregistrement…" : "Soumettre mon inscription"}</button>
         </form>
-      </section>    </div>
+      </section>
+    </div>
   );
 }
 
