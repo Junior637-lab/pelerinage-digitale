@@ -680,9 +680,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       sessionStorage.removeItem("pop_google_signup");
     }
     const configUrl = window.PELERINAGE_SUPABASE_CONFIG?.appUrl?.trim();
-    // Always return to the same registered route, regardless of which page
-    // started the OAuth flow. Supabase redirect allowlists match exact URLs.
-    const redirectTo = configUrl || `${window.location.origin}/connexion`;
+    const redirectTo = configUrl || window.location.href.split("#")[0];
     const { error } = await supabaseClient.auth.signInWithOAuth({
       provider: "google",
       options: {
