@@ -14,6 +14,24 @@ export const supabaseClient =
       })
     : null;
 
+export function getSupabaseErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message) return err.message;
+  if (
+    typeof err === "object" &&
+    err !== null &&
+    "message" in err &&
+    typeof (err as { message?: unknown }).message === "string"
+  ) {
+    const msg = (err as { message: string }).message;
+    const details =
+      "details" in err && typeof (err as { details?: unknown }).details === "string"
+        ? (err as { details: string }).details
+        : "";
+    return details ? `${msg} (${details})` : msg;
+  }
+  return fallback;
+}
+
 export async function ensureCebForParish(
   parishId: number,
   rawName: string,

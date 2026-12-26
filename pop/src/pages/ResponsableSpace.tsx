@@ -7,7 +7,7 @@ import {
   type PilgrimRecord,
   type ResponsableRequest,
 } from "../domain";
-import { supabaseClient } from "../supabaseClient";
+import { getSupabaseErrorMessage, supabaseClient } from "../supabaseClient";
 import {
   canonicalPilgrimStatus,
   exportPilgrimsCsv,
@@ -216,7 +216,7 @@ export function ResponsablePilgrimsPage() {
       setReason("");
       setNotice({ kind: "ok", text: decision === "ok" ? "Paiement Wave/OM confirmé comme reçu. Vous pouvez maintenant valider l’inscription." : "Paiement rejeté." });
     } catch (err) {
-      setNotice({ kind: "error", text: err instanceof Error ? err.message : "Action sur le paiement impossible." });
+      setNotice({ kind: "error", text: getSupabaseErrorMessage(err, "Action sur le paiement impossible.") });
     } finally {
       setBusy(false);
     }
@@ -245,7 +245,7 @@ export function ResponsablePilgrimsPage() {
         text: status === "valide" ? "Inscription validée avec succès." : status === "refuse" ? "Inscription rejetée." : "Demande de correction envoyée au pèlerin.",
       });
     } catch (err) {
-      setNotice({ kind: "error", text: err instanceof Error ? err.message : "Mise à jour du statut impossible." });
+      setNotice({ kind: "error", text: getSupabaseErrorMessage(err, "Mise à jour du statut impossible.") });
     } finally {
       setBusy(false);
     }

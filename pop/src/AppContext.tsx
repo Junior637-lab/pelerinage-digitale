@@ -355,6 +355,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [passwordRecoveryMode, setPasswordRecoveryMode] = useState(false);
   const signupInProgressRef = useRef(false);
   const activatingRef = useRef<{ token: string; promise: Promise<AccountProfile | null> } | null>(null);
+  const recordsRef = useRef<PilgrimRecord[]>(records);
+  recordsRef.current = records;
 
   const setRecords = useCallback(
     (updater: (current: PilgrimRecord[]) => PilgrimRecord[]) => {
@@ -1163,7 +1165,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     ]);
     let added = 0;
     let updated = 0;
-    const prevByCode = new Map(records.map((r) => [r.code, r]));
+    const prevByCode = new Map(recordsRef.current.map((r) => [r.code, r]));
     const nextRecords: PilgrimRecord[] = [];
     remoteRecords.forEach((row) => {
       const record = fromSupabaseRecord(row);
@@ -1184,7 +1186,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       seq: nextPayments.length,
     }));
     return { added, updated, payments: nextPayments.length };
-  }, [meta, records, setMeta, setRecords, user]);
+  }, [setMeta, setRecords, user]);
 
   const enableDemoMode = useCallback(() => {
     setDemoMode(true);

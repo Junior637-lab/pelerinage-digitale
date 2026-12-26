@@ -12,7 +12,7 @@ import {
   type CebRecord,
   type PilgrimRecord,
 } from "../domain";
-import { ensureCebForParish, supabaseClient } from "../supabaseClient";
+import { ensureCebForParish, getSupabaseErrorMessage, supabaseClient } from "../supabaseClient";
 import { canonicalPilgrimStatus } from "./exportUtils";
 import { PilgrimBadge, downloadSingleBadgePdf } from "./BadgeView";
 
@@ -730,7 +730,7 @@ export function PelerinRegistrationPage() {
     try {
       const resolvedCeb = await ensureCebForParish(Number(parishId), cebName, cebs);
       const code = `${PILGRIMAGES[activeCampaign.pel].prefix}-${activeCampaign.edition_year}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
-      const amount = totalAmount > 0 ? totalAmount : 1;
+      const amount = Math.max(1, Math.round(totalAmount));
       const nowIso = new Date().toISOString();
       const dpayPayload = {
         mode: payMode,
@@ -862,7 +862,7 @@ export function PelerinRegistrationPage() {
       }
       await syncMyRecords().catch(() => undefined);
     } catch (err) {
-      setNotice({ kind: "error", text: err instanceof Error ? err.message : "Inscription impossible." });
+      setNotice({ kind: "error", text: getSupabaseErrorMessage(err, "Inscription impossible.") });
     } finally {
       setBusy(false);
     }

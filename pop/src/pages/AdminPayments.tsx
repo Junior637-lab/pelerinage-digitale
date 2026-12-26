@@ -14,6 +14,18 @@ import { toPaymentRecord } from "../AppContext";
 
 type PaymentTab = "pending" | "journal" | "balances" | "close" | "manual" | "numbers";
 
+function getErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message) return err.message;
+  if (typeof err === "object" && err !== null && "message" in err && typeof (err as { message?: unknown }).message === "string") {
+    const msg = (err as { message: string }).message;
+    const details = "details" in err && typeof (err as { details?: unknown }).details === "string"
+      ? (err as { details: string }).details
+      : "";
+    return details ? `${msg} (${details})` : msg;
+  }
+  return fallback;
+}
+
 export function AdminPaymentsPage() {
   const { user, records, campaigns, meta, setMeta, setRecords, syncFromSupabase, reloadCampaigns } = useApp();
   const [tab, setTab] = useState<PaymentTab>("pending");
@@ -286,7 +298,7 @@ export function AdminPaymentsPage() {
             p_motif: "",
           });
           if (valError) {
-            validationWarning = valError.message || "La validation automatique de l’inscription a échoué.";
+            validationWarning = getErrorMessage(valError, "La validation automatique de l’inscription a échoué.");
           } else {
             nextStatus = "valide";
           }
@@ -319,7 +331,7 @@ export function AdminPaymentsPage() {
         setNotice({ kind: "ok", text: `Déclaration de paiement ${operatorLabel} rejetée.` });
       }
     } catch (err) {
-      setNotice({ kind: "error", text: err instanceof Error ? err.message : "Action impossible." });
+      setNotice({ kind: "error", text: getErrorMessage(err, "Validation du paiement impossible.") });
     } finally {
       setBusyCode("");
     }
