@@ -55,12 +55,12 @@ https://ahlucuqusclmvizncdkn.supabase.co/auth/v1/callback
 
 Dans **Supabase → Authentication → URL Configuration** :
 
-- **Site URL** : l’URL publique de ton application, par exemple `https://ton-site.fr/pop/`.
-- **Redirect URLs** : ajoute la même URL, plus une URL locale pour les tests :
+- **Site URL** : l’URL publique de ton application, par exemple `https://ton-site.fr/`.
+- **Redirect URLs** : ajoute l’URL publique `/connexion` utilisée après le retour de Google, ainsi qu’une URL locale pour les tests :
 
 ```text
-https://ton-site.fr/pop/
-http://localhost:8000/pop/
+https://ton-site.fr/connexion
+http://localhost:5173/connexion
 ```
 
 Si tu ouvres le fichier directement en `file://`, Google ne fonctionnera pas : sers le dossier avec un serveur local (par exemple `python -m http.server 8000`).
@@ -88,7 +88,7 @@ Si tu ouvres le fichier directement en `file://`, Google ne fonctionnera pas : s
 ## Dépannage
 
 - **« provider is not enabled »** : Google n’est pas activé dans Supabase ou les clés sont incorrectes.
-- **« redirect URL not allowed »** : l’URL exacte de ton application n’est pas dans *Redirect URLs*.
+- **« redirect URL not allowed »** : ajoute l’URL complète de retour (`https://ton-site.fr/connexion`) dans *Redirect URLs*.
 - **Erreur 503 sur `admin-invite-redeem`** : configure le secret `INITIAL_ADMIN_GOOGLE_EMAIL` avec l’adresse Google autorisée dans **Supabase → Edge Functions → Secrets**, puis vérifie que la fonction est déployée. Le code HTTP 503 est renvoyé quand ce secret est absent.
 - **Connexion réussie mais écran bloqué** : le profil n’a pas été créé. Vérifie que `supabase-auth-google-roles.sql` a bien été exécuté et que la fonction `public.claim_auth_role` existe.
 - **Données invisibles chez un pèlerin** : vérifie que l’inscription a été enregistrée alors que le compte pèlerin était connecté, afin que `pilgrims.user_id` soit renseigné.

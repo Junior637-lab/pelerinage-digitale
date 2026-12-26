@@ -115,6 +115,8 @@ function authErrorMessage(error: unknown): string {
   const message = raw.toLowerCase();
   if (message.includes("invalid login credentials")) return "E-mail ou mot de passe incorrect.";
   if (message.includes("email not confirmed")) return "Confirmez votre adresse e-mail avant de vous connecter.";
+  if (message.includes("provider is not enabled")) return "La connexion Google n’est pas activée dans Supabase. Activez le fournisseur Google dans Authentication → Providers.";
+  if (message.includes("redirect url not allowed") || message.includes("redirect_to is not allowed")) return "L’adresse de retour après Google n’est pas autorisée dans Supabase. Ajoutez l’URL de connexion indiquée dans AUTH_GOOGLE_SETUP.md.";
   if (message.includes("user already registered")) return "Un compte existe déjà avec cette adresse e-mail.";
   if (message.includes("signups not allowed")) return "La création de comptes e-mail est désactivée dans Supabase.";
   return raw;
@@ -578,6 +580,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [activateSession]);
 
   useEffect(() => {
+    const callbackParams = new URLSearchParams(`${window.location.search}&${window.location.hash.replace(/^#/, "")}`);
+    const callbackError = callbackParams.get("error_description") || callbackParams.get("error");
+    if (callbackError) setAuthMessage(authErrorMessage(new Error(callbackError.replace(/\+/g, " "))));
     if (!supabaseClient) {
       setAuthLoading(false);
       return;
@@ -650,7 +655,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       sessionStorage.removeItem("pop_google_signup");
     }
     const configUrl = window.PELERINAGE_SUPABASE_CONFIG?.appUrl?.trim();
-    const redirectTo = configUrl || `${window.location.origin}${window.location.pathname}`;
+    // Always return to the same registered route, regardless of which page
+    // started the OAuth flow. Supabase redirect allowlists match exact URLs.
+    const redirectTo = configUrl || `${window.location.origin}/connexion`;
     const { error } = await supabaseClient.auth.signInWithOAuth({
       provider: "google",
       options: {
