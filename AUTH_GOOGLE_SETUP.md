@@ -60,6 +60,8 @@ Dans **Supabase → Authentication → URL Configuration** :
 
 ```text
 https://ton-site.fr/connexion
+http://127.0.0.1:5173/connexion
+http://localhost:5173/connexion
 http://localhost/digitale/
 ```
 

@@ -354,6 +354,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [publicConfigMessage, setPublicConfigMessage] = useState("");
   const [passwordRecoveryMode, setPasswordRecoveryMode] = useState(false);
   const signupInProgressRef = useRef(false);
+  const activatingRef = useRef<{ token: string; promise: Promise<AccountProfile | null> } | null>(null);
 
   const setRecords = useCallback(
     (updater: (current: PilgrimRecord[]) => PilgrimRecord[]) => {
@@ -458,118 +459,132 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [setMeta]);
 
-  const activateSession = useCallback(async (session: Session | null): Promise<AccountProfile | null> => {
+  const activateSession = useCallback((session: Session | null): Promise<AccountProfile | null> => {
     if (!session?.user || !supabaseClient) {
+      activatingRef.current = null;
       setUser(null);
       setAuthLoading(false);
-      return null;
+      return Promise.resolve(null);
     }
 
-    try {
-      const user = session.user;
-      let profile = await getProfile(user);
-      let pendingIntent = "";
+    const sessionKey = `${session.user.id}:${session.access_token}`;
+    if (activatingRef.current?.token === sessionKey) {
+      return activatingRef.current.promise;
+    }
+
+    const promise = (async (): Promise<AccountProfile | null> => {
       try {
-        pendingIntent = sessionStorage.getItem("pop_google_signup") || "";
-        sessionStorage.removeItem("pop_google_signup");
-      } catch {
-        pendingIntent = "";
-      }
-
-      if (!profile && pendingIntent === "admin") {
-        const { error } = await supabaseClient.functions.invoke("admin-invite-redeem", {
-          body: {
-            bootstrap_google: true,
-            display_name:
-              user.user_metadata?.display_name ||
-              user.user_metadata?.full_name ||
-              user.email ||
-              "Administrateur",
-          },
-        });
-        if (error) {
-          throw new Error((await edgeFunctionErrorMessage(error)) || authErrorMessage(error));
+        const user = session.user;
+        let profile = await getProfile(user);
+        let pendingIntent = "";
+        try {
+          pendingIntent = sessionStorage.getItem("pop_google_signup") || "";
+          sessionStorage.removeItem("pop_google_signup");
+        } catch {
+          pendingIntent = "";
         }
-        profile = await getProfile(user);
-      } else if (!profile) {
-        if (user.user_metadata?.role === "responsable_ceb") {
-          const metaData = user.user_metadata;
-          const { error: reqErr } = await supabaseClient.rpc("register_responsable_request", {
-            p_nom: metaData.nom || "",
-            p_prenom: metaData.prenom || "",
-            p_phone: metaData.phone || "",
-            p_parish_id: metaData.parish_id ? Number(metaData.parish_id) : null,
-            p_ceb_id: metaData.ceb_id ? Number(metaData.ceb_id) : null,
-            p_motif: metaData.motif || "",
-            p_ceb_name: metaData.ceb_name || null,
-          });
-          if (reqErr) throw reqErr;
-        } else if (user.user_metadata?.role === "admin") {
-          const metaData = user.user_metadata;
-          const { error: adminErr } = await supabaseClient.rpc("register_owner_admin", {
-            p_nom: metaData.nom || "",
-            p_prenom: metaData.prenom || "",
-            p_phone: metaData.phone || "",
-          });
-          if (adminErr) throw adminErr;
-        } else {
-          await ensurePilgrimProfile(user);
-        }
-        profile = await getProfile(user);
-      }
 
-      if (
-        !profile ||
-        profile.status === "disabled" ||
-        !["admin", "paroisse", "responsable_ceb", "pelerin"].includes(profile.role) ||
-        (profile.role === "paroisse" && !profile.parish_id) ||
-        (profile.status === "pending" && profile.role !== "responsable_ceb")
-      ) {
+        if (!profile && pendingIntent === "admin") {
+          const { error } = await supabaseClient.functions.invoke("admin-invite-redeem", {
+            body: {
+              bootstrap_google: true,
+              display_name:
+                user.user_metadata?.display_name ||
+                user.user_metadata?.full_name ||
+                user.email ||
+                "Administrateur",
+            },
+          });
+          if (error) {
+            throw new Error((await edgeFunctionErrorMessage(error)) || authErrorMessage(error));
+          }
+          profile = await getProfile(user);
+        } else if (!profile) {
+          if (user.user_metadata?.role === "responsable_ceb") {
+            const metaData = user.user_metadata;
+            const { error: reqErr } = await supabaseClient.rpc("register_responsable_request", {
+              p_nom: metaData.nom || "",
+              p_prenom: metaData.prenom || "",
+              p_phone: metaData.phone || "",
+              p_parish_id: metaData.parish_id ? Number(metaData.parish_id) : null,
+              p_ceb_id: metaData.ceb_id ? Number(metaData.ceb_id) : null,
+              p_motif: metaData.motif || "",
+              p_ceb_name: metaData.ceb_name || null,
+            });
+            if (reqErr) throw reqErr;
+          } else if (user.user_metadata?.role === "admin") {
+            const metaData = user.user_metadata;
+            const { error: adminErr } = await supabaseClient.rpc("register_owner_admin", {
+              p_nom: metaData.nom || "",
+              p_prenom: metaData.prenom || "",
+              p_phone: metaData.phone || "",
+            });
+            if (adminErr) throw adminErr;
+          } else {
+            await ensurePilgrimProfile(user);
+          }
+          profile = await getProfile(user);
+        }
+
+        if (
+          !profile ||
+          profile.status === "disabled" ||
+          !["admin", "paroisse", "responsable_ceb", "pelerin"].includes(profile.role) ||
+          (profile.role === "paroisse" && !profile.parish_id) ||
+          (profile.status === "pending" && profile.role !== "responsable_ceb")
+        ) {
+          setUser(null);
+          setAuthMessage(
+            profile?.status === "disabled"
+              ? "Ce compte a été désactivé par l’administrateur."
+              : "Compte connecté, mais aucun profil actif autorisé n’a été trouvé. Vérifiez votre accès auprès d’un administrateur.",
+          );
+          setAuthLoading(false);
+          return null;
+        }
+
+        const account = profileAccount(user, profile);
+        if (profile.role === "responsable_ceb" && profile.status === "active") {
+          const { data: assignments, error: assignmentError } = await supabaseClient
+            .from("ceb_responsables")
+            .select("ceb_id, ceb(nom)")
+            .eq("user_id", user.id)
+            .eq("status", "active");
+          if (assignmentError) throw assignmentError;
+          const cebIds = (assignments || []).map((assignment) => Number(assignment.ceb_id)).filter(Number.isInteger);
+          const cebNames = (assignments || [])
+            .map((assignment) => {
+              const rel = assignment.ceb as { nom?: string } | Array<{ nom?: string }> | null;
+              if (Array.isArray(rel)) return rel[0]?.nom || "";
+              return rel?.nom || "";
+            })
+            .filter(Boolean);
+          if (!cebIds.length) {
+            account.status = "pending";
+            account.cebIds = [];
+            account.cebNames = [];
+          } else {
+            account.cebIds = cebIds;
+            account.cebNames = cebNames;
+          }
+        }
+        setUser(account);
+        setAuthMessage("");
+        return account;
+      } catch (error) {
         setUser(null);
-        setAuthMessage(
-          profile?.status === "disabled"
-            ? "Ce compte a été désactivé par l’administrateur."
-            : "Compte connecté, mais aucun profil actif autorisé n’a été trouvé. Vérifiez votre accès auprès d’un administrateur.",
-        );
-        setAuthLoading(false);
+        setAuthMessage(authErrorMessage(error));
         return null;
-      }
-
-      const account = profileAccount(user, profile);
-      if (profile.role === "responsable_ceb" && profile.status === "active") {
-        const { data: assignments, error: assignmentError } = await supabaseClient
-          .from("ceb_responsables")
-          .select("ceb_id, ceb(nom)")
-          .eq("user_id", user.id)
-          .eq("status", "active");
-        if (assignmentError) throw assignmentError;
-        const cebIds = (assignments || []).map((assignment) => Number(assignment.ceb_id)).filter(Number.isInteger);
-        const cebNames = (assignments || [])
-          .map((assignment) => {
-            const rel = assignment.ceb as { nom?: string } | Array<{ nom?: string }> | null;
-            if (Array.isArray(rel)) return rel[0]?.nom || "";
-            return rel?.nom || "";
-          })
-          .filter(Boolean);
-        if (!cebIds.length) {
-          account.status = "pending";
-          account.cebIds = [];
-          account.cebNames = [];
-        } else {
-          account.cebIds = cebIds;
-          account.cebNames = cebNames;
+      } finally {
+        if (activatingRef.current?.token === sessionKey) {
+          activatingRef.current = null;
         }
+        setAuthLoading(false);
       }
-      setUser(account);
-      setAuthMessage("");
-      return account;
-    } catch (error) {
-      setUser(null);
-      setAuthMessage(authErrorMessage(error));
-      return null;
-    } finally {
-      setAuthLoading(false);
-    }
+    })();
+
+    activatingRef.current = { token: sessionKey, promise };
+    return promise;
   }, []);
 
   const refreshSessionProfile = useCallback(async () => {
@@ -580,9 +595,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [activateSession]);
 
   useEffect(() => {
-    const callbackParams = new URLSearchParams(`${window.location.search}&${window.location.hash.replace(/^#/, "")}`);
-    const callbackError = callbackParams.get("error_description") || callbackParams.get("error");
-    if (callbackError) setAuthMessage(authErrorMessage(new Error(callbackError.replace(/\+/g, " "))));
+    const searchParams = new URLSearchParams(window.location.search);
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const callbackError =
+      searchParams.get("error_description") ||
+      hashParams.get("error_description") ||
+      searchParams.get("error") ||
+      hashParams.get("error");
+    if (callbackError) {
+      setAuthMessage(authErrorMessage(new Error(callbackError.replace(/\+/g, " "))));
+    }
     if (!supabaseClient) {
       setAuthLoading(false);
       return;
@@ -590,6 +612,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     let active = true;
     const subscription = supabaseClient.auth.onAuthStateChange((event, session) => {
       if (event === "PASSWORD_RECOVERY") setPasswordRecoveryMode(true);
+      if (event === "SIGNED_IN" && session) {
+        setAuthLoading(true);
+      }
       Promise.resolve().then(() => {
         if (active && !signupInProgressRef.current) void activateSession(session);
       });

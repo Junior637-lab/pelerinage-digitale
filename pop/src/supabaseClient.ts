@@ -10,6 +10,7 @@ export const supabaseClient =
           persistSession: true,
           autoRefreshToken: true,
           detectSessionInUrl: true,
+          flowType: "implicit",
         },
       })
     : null;

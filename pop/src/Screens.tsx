@@ -396,6 +396,7 @@ export function AuthPage() {
 
   async function google(intent: "login" | "pelerin" | "admin") {
     setFormError("");
+    setAuthMessage("");
     setFieldErrors({});
     setBusy(true);
     try {

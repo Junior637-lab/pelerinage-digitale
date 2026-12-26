@@ -136,7 +136,7 @@ function AppLayout() {
         <Route path="/admin/disponibilite" element={<ProtectedRoute roles={["admin"]}><AdminPilgrimageAvailabilityPage /></ProtectedRoute>} />
         <Route path="/admin/reglages" element={<Navigate to="/admin/campagnes" replace />} />
         <Route path="/admin/journal" element={<ProtectedRoute roles={["admin"]}><AdminAuditPage /></ProtectedRoute>} />
-        <Route path="*" element={<Navigate to={user ? homeForUser(user) : "/"} replace />} />
+        <Route path="*" element={<FallbackRoute />} />
       </Routes>
     </Suspense>
   );
@@ -258,6 +258,16 @@ function homeForUser(user: { role: UserRole; status?: string }): string {
     return user.status === "pending" ? "/responsable/activation" : "/responsable/dashboard";
   }
   return "/admin/dashboard";
+}
+
+function FallbackRoute() {
+  const { user, authLoading, authMessage } = useApp();
+  if (authLoading) {
+    return <div className="react-loading" role="status">Finalisation de la connexion…</div>;
+  }
+  if (user) return <Navigate to={homeForUser(user)} replace />;
+  if (authMessage) return <Navigate to="/connexion" replace />;
+  return <Navigate to="/" replace />;
 }
 
 function PublicOnlyRoute({ children }: { children: ReactNode }) {
