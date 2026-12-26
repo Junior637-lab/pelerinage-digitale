@@ -60,10 +60,10 @@ Dans **Supabase → Authentication → URL Configuration** :
 
 ```text
 https://ton-site.fr/connexion
-http://localhost:5173/connexion
+http://localhost/digitale/
 ```
 
-Si tu ouvres le fichier directement en `file://`, Google ne fonctionnera pas : sers le dossier avec un serveur local (par exemple `python -m http.server 8000`).
+Si tu ouvres le fichier directement en `file://`, Google ne fonctionnera pas : sers le dossier avec un serveur local. Pour l'adresse locale actuelle `http://pelerinage/digitale/`, l'application redirige automatiquement vers `http://localhost/digitale/`; cette dernière adresse doit être autorisée dans *Redirect URLs*.
 
 ## 4. Tester
 
