@@ -122,10 +122,20 @@ export function AdminPaymentsPage() {
       ? campaigns.find((c) => c.id === record.campaignId)
       : campaigns.find((c) => c.pel === record.pel && c.edition_year === record.ed);
     if (campaign) {
-      return campaign.tar_badge + campaign.tar_transport + campaign.tar_hebergement + campaign.tar_repas;
+      return (
+        campaign.tar_badge
+        + campaign.tar_transport
+        + (record.heb ? campaign.tar_hebergement : 0)
+        + (record.repas ? campaign.tar_repas : 0)
+      );
     }
     const tariff = meta.tarP[record.pel] || meta.tar;
-    return ["badge", "transport", "hebergement", "repas"].reduce((sum, key) => sum + (Number(tariff[key]) || 0), 0);
+    return (
+      (Number(tariff.badge) || 0)
+      + (Number(tariff.transport) || 0)
+      + (record.heb ? Number(tariff.hebergement) || 0 : 0)
+      + (record.repas ? Number(tariff.repas) || 0 : 0)
+    );
   }
 
   const treasuryStats = useMemo(() => {
@@ -222,17 +232,29 @@ export function AdminPaymentsPage() {
     }
   }
 
-  async function reviewDeclaration(record: PilgrimRecord, decision: "ok" | "rej") {
+  async function reviewDeclaration(record: PilgrimRecord, decision: "ok" | "rej", alsoValidate = false) {
     if (!supabaseClient || !record.dpay) return;
     let reason = "";
+    const operatorLabel = modeLabel(record.dpay.mode || "");
     if (decision === "rej") {
-      const requested = window.prompt("Indiquez le motif du rejet du paiement (min. 4 caractères) :");
+      const requested = window.prompt(
+        `Motif du rejet du paiement ${operatorLabel} de ${record.prenom} ${record.nom} (min. 4 caractères) :`,
+      );
       if (requested === null) return;
       reason = requested.trim();
       if (reason.length < 4) {
         setNotice({ kind: "error", text: "Le motif du rejet doit contenir au moins 4 caractères." });
         return;
       }
+    } else {
+      const confirmMsg =
+        `Confirmez-vous avoir bien reçu ${formatMoney(record.dpay.amount || 0)} sur votre compte ${operatorLabel} ?\n\n`
+        + `• Pèlerin : ${record.prenom} ${record.nom} (${record.code})\n`
+        + `• Référence : ${record.dpay.ref}\n`
+        + `• Payeur : ${record.dpay.payer ? formatPhone(record.dpay.payer) : "—"}\n`
+        + (record.dpay.number ? `• Numéro bénéficiaire : ${formatPhone(record.dpay.number)}\n` : "")
+        + (alsoValidate ? "\nCette action confirmera le paiement ET validera l’inscription." : "\nCette action confirmera uniquement la réception du paiement dans la caisse.");
+      if (!window.confirm(confirmMsg)) return;
     }
     setBusyCode(record.code);
     setNotice(null);
@@ -244,7 +266,9 @@ export function AdminPaymentsPage() {
       });
       if (error) throw error;
       const declaration = { ...record.dpay, status: decision, reason: reason || undefined };
-      setRecords((current) => current.map((item) => item.code === record.code ? { ...item, dpay: declaration } : item));
+      let nextStatus = record.statut;
+      let validationWarning = "";
+
       if (decision === "ok") {
         const { data: rows } = await supabaseClient.from("payments").select("*").eq("code", record.code);
         const payments = (rows || [])
@@ -254,8 +278,46 @@ export function AdminPaymentsPage() {
           ...current,
           pay: [...current.pay.filter((p) => p.code !== record.code), ...payments],
         }));
+
+        if (alsoValidate && record.statut !== "valide" && record.statut !== "validee") {
+          const { error: valError } = await supabaseClient.rpc("transition_pilgrim_status", {
+            p_code: record.code,
+            p_status: "valide",
+            p_motif: "",
+          });
+          if (valError) {
+            validationWarning = valError.message || "La validation automatique de l’inscription a échoué.";
+          } else {
+            nextStatus = "valide";
+          }
+        }
       }
-      setNotice({ kind: "ok", text: decision === "ok" ? "Paiement confirmé et inscrit au journal de caisse." : "Déclaration de paiement rejetée." });
+
+      setRecords((current) =>
+        current.map((item) =>
+          item.code === record.code
+            ? { ...item, dpay: declaration, statut: nextStatus }
+            : item,
+        ),
+      );
+
+      if (decision === "ok") {
+        if (validationWarning) {
+          setNotice({
+            kind: "info",
+            text: `Paiement ${operatorLabel} confirmé et enregistré en caisse. Inscription non validée automatiquement : ${validationWarning}`,
+          });
+        } else {
+          setNotice({
+            kind: "ok",
+            text: alsoValidate
+              ? `Paiement ${operatorLabel} confirmé et inscription de ${record.prenom} ${record.nom} validée !`
+              : `Paiement ${operatorLabel} confirmé et inscrit au journal de caisse.`,
+          });
+        }
+      } else {
+        setNotice({ kind: "ok", text: `Déclaration de paiement ${operatorLabel} rejetée.` });
+      }
     } catch (err) {
       setNotice({ kind: "error", text: err instanceof Error ? err.message : "Action impossible." });
     } finally {
@@ -465,21 +527,63 @@ export function AdminPaymentsPage() {
 
       {tab === "pending" && (
         <section className="react-card">
-          <h2>Déclarations Wave / Orange Money à contrôler ({declared.length})</h2>
+          <h2>Déclarations Wave / Orange Money à valider ({declared.length})</h2>
+          <p className="mu" style={{ marginTop: 0 }}>
+            Vérifiez la réception de l’argent dans votre application Wave ou Orange Money à l’aide de la référence et du numéro payeur, puis confirmez le paiement.
+          </p>
           <div className="react-list">
-            {declared.map((record) => (
-              <div className="react-admin-row" key={record.code} style={{ flexWrap: "wrap", gap: "0.75rem" }}>
-                <div>
-                  <b>{record.prenom} {record.nom}</b> <span className="mu">({record.code} · {record.ceb || "CEB non précisée"})</span>
-                  <p className="mu">{modeLabel(record.dpay?.mode || "")} · Réf. <b>{record.dpay?.ref}</b> · <b>{formatMoney(record.dpay?.amount || 0)}</b></p>
+            {declared.map((record) => {
+              const dpay = record.dpay;
+              const isBusy = busyCode === record.code;
+              return (
+                <div className="react-admin-row" key={record.code} style={{ flexWrap: "wrap", gap: "0.9rem", alignItems: "flex-start" }}>
+                  <div style={{ flex: "1 1 320px", display: "grid", gap: "0.25rem" }}>
+                    <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
+                      <b>{record.prenom} {record.nom}</b>
+                      <span className="mu">({record.code} · {record.ceb || "CEB non précisée"})</span>
+                      <span className="react-badge">
+                        {dpay?.status === "verifie_ceb" ? "Pré-vérifié CEB" : "En attente de réception"}
+                      </span>
+                    </div>
+                    <p className="mu" style={{ margin: 0 }}>
+                      <b>{modeLabel(dpay?.mode || "")}</b> · Montant : <b style={{ color: "var(--tx)" }}>{formatMoney(dpay?.amount || 0)}</b> · Réf. : <b style={{ color: "var(--pr)" }}>{dpay?.ref || "—"}</b>
+                    </p>
+                    <p className="mu" style={{ margin: 0 }}>
+                      Payeur : <b>{dpay?.payer ? formatPhone(dpay.payer) : formatPhone(record.tel)}</b>
+                      {dpay?.number ? <> · Reçu sur : <b>{formatPhone(dpay.number)}</b></> : null}
+                      {dpay?.date ? <> · Déclaré le {new Date(dpay.date).toLocaleString("fr-FR")}</> : null}
+                    </p>
+                  </div>
+                  <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
+                    <button
+                      className="btn sm"
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => void reviewDeclaration(record, "ok", true)}
+                    >
+                      {isBusy ? "Validation…" : "Confirmer reçu & valider"}
+                    </button>
+                    <button
+                      className="btn sm sec"
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => void reviewDeclaration(record, "ok", false)}
+                    >
+                      Confirmer reçu seul
+                    </button>
+                    <button
+                      className="btn sm sec"
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => void reviewDeclaration(record, "rej")}
+                    >
+                      Rejeter
+                    </button>
+                  </div>
                 </div>
-                <div style={{ display: "flex", gap: "0.5rem" }}>
-                  <button className="btn sm" disabled={busyCode === record.code} onClick={() => void reviewDeclaration(record, "ok")}>Confirmer reçu</button>
-                  <button className="btn sm sec" disabled={busyCode === record.code} onClick={() => void reviewDeclaration(record, "rej")}>Rejeter</button>
-                </div>
-              </div>
-            ))}
-            {!declared.length && <p className="mu">Aucune déclaration de paiement en attente.</p>}
+              );
+            })}
+            {!declared.length && <p className="mu">Aucune déclaration de paiement Wave / Orange Money en attente.</p>}
           </div>
         </section>
       )}

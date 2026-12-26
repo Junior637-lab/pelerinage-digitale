@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { useApp } from "../AppContext";
+import { useApp, toPaymentRecord } from "../AppContext";
 import {
   PARISHES,
   PILGRIMAGES,
@@ -8,6 +8,7 @@ import {
   formatPhone,
   type CampaignStatus,
   type CebRecord,
+  type PaymentRecord,
   type PilgrimRecord,
   type PilgrimageCampaign,
   type PilgrimageKey,
@@ -56,7 +57,9 @@ export function AdminDashboardPage() {
     const pending = records.filter((r) => ["en_attente", "soumis", "a_corriger", "verifie_ceb"].includes(r.statut)).length;
     const validated = records.filter((r) => r.statut === "valide" || r.statut === "validee").length;
     const rejected = records.filter((r) => r.statut === "refuse" || r.statut === "annule" || r.statut === "annulee").length;
-    return { total, pending, validated, rejected };
+    const pendingPayments = records.filter((r) => r.dpay?.status === "pend" || r.dpay?.status === "verifie_ceb");
+    const pendingPaymentsAmount = pendingPayments.reduce((sum, r) => sum + (r.dpay?.amount || 0), 0);
+    return { total, pending, validated, rejected, pendingPaymentsCount: pendingPayments.length, pendingPaymentsAmount };
   }, [records]);
 
   const openCampaigns = campaigns.filter((c) => c.status === "ouvert");
@@ -69,11 +72,24 @@ export function AdminDashboardPage() {
         <p className="mu">Supervision complète des pèlerins, CEB, responsables, campagnes et paiements Wave / Orange Money.</p>
       </div>
 
+      {stats.pendingPaymentsCount > 0 && (
+        <div className="react-card" style={{ borderLeft: "4px solid var(--gold)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem", flexWrap: "wrap" }}>
+          <div>
+            <b>{stats.pendingPaymentsCount} paiement(s) Wave / Orange Money en attente de validation</b>
+            <p className="mu" style={{ margin: "4px 0 0" }}>
+              Montant déclaré à vérifier : <b>{formatMoney(stats.pendingPaymentsAmount)}</b>. Confirmez la réception sur votre compte Wave / OM pour valider les inscriptions.
+            </p>
+          </div>
+          <Link className="btn sm" to="/admin/paiements">Valider les paiements reçus →</Link>
+        </div>
+      )}
+
       <div className="react-kpi-grid">
         <div className="react-kpi"><span>Total inscriptions</span><b>{stats.total}</b></div>
         <div className="react-kpi"><span>En attente</span><b>{stats.pending}</b></div>
         <div className="react-kpi"><span>Validées</span><b>{stats.validated}</b></div>
         <div className="react-kpi"><span>Rejetées / Annulées</span><b>{stats.rejected}</b></div>
+        <div className="react-kpi"><span>Paiements à valider</span><b>{stats.pendingPaymentsCount}</b></div>
         <div className="react-kpi"><span>Responsables CEB actifs</span><b>{counts.responsables}</b></div>
         <div className="react-kpi"><span>Demandes en attente</span><b>{counts.pendingRequests}</b></div>
         <div className="react-kpi"><span>CEB enregistrées</span><b>{counts.cebs}</b></div>
@@ -86,7 +102,8 @@ export function AdminDashboardPage() {
         <section className="react-card">
           <h2>Actions d’administration</h2>
           <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap" }}>
-            <Link className="btn" to="/admin/campagnes">Gérer les campagnes</Link>
+            <Link className="btn" to="/admin/paiements">Paiements Wave / OM</Link>
+            <Link className="btn sec" to="/admin/campagnes">Gérer les campagnes</Link>
             <Link className="btn sec" to="/admin/responsables">Demandes responsables de CEB</Link>
             <Link className="btn sec" to="/admin/cebs">Gérer les CEB</Link>
             <Link className="btn sec" to="/admin/pelerins">Tous les pèlerins & exports</Link>
@@ -602,14 +619,32 @@ export function AdminCebsPage() {
   );
 }
 
+function paymentModeLabel(mode: string | undefined): string {
+  if (mode === "wave") return "Wave";
+  if (mode === "orange_money") return "Orange Money";
+  if (mode === "especes") return "Espèces";
+  if (mode === "virement") return "Virement";
+  return mode || "—";
+}
+
+function paymentStatusLabel(status: string | undefined): string {
+  if (status === "ok" || status === "auto") return "Confirmé";
+  if (status === "verifie_ceb") return "Pré-vérifié CEB";
+  if (status === "rej") return "Rejeté";
+  if (status === "pend") return "En attente";
+  return "Non déclaré";
+}
+
 export function AdminGlobalPilgrimsPage() {
-  const { records, campaigns, syncFromSupabase } = useApp();
+  const { user, records, campaigns, meta, setMeta, setRecords, syncFromSupabase } = useApp();
   const [cebs, setCebs] = useState<CebRecord[]>([]);
   const [search, setSearch] = useState("");
   const [cebFilter, setCebFilter] = useState("");
   const [campaignFilter, setCampaignFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
-  const [selected, setSelected] = useState<PilgrimRecord | null>(null);
+  const [selectedCode, setSelectedCode] = useState<string | null>(null);
+  const [busyCode, setBusyCode] = useState("");
+  const [notice, setNotice] = useState<{ kind: "ok" | "error" | "info"; text: string } | null>(null);
 
   useEffect(() => {
     void syncFromSupabase().catch(() => undefined);
@@ -619,13 +654,114 @@ export function AdminGlobalPilgrimsPage() {
     }
   }, [syncFromSupabase]);
 
+  const selected = useMemo(
+    () => (selectedCode ? records.find((r) => r.code === selectedCode) || null : null),
+    [records, selectedCode],
+  );
+
+  async function handleReviewPayment(record: PilgrimRecord, decision: "ok" | "rej", alsoValidate = false) {
+    if (!supabaseClient || !record.dpay) return;
+    let reason = "";
+    const opLabel = paymentModeLabel(record.dpay.mode);
+    if (decision === "rej") {
+      const requested = window.prompt(`Motif du rejet du paiement ${opLabel} (min. 4 caractères) :`);
+      if (requested === null) return;
+      reason = requested.trim();
+      if (reason.length < 4) {
+        setNotice({ kind: "error", text: "Le motif du rejet doit contenir au moins 4 caractères." });
+        return;
+      }
+    } else {
+      const ok = window.confirm(
+        `Confirmez-vous avoir bien reçu ${formatMoney(record.dpay.amount || 0)} sur votre compte ${opLabel} ?\n\n`
+        + `• Pèlerin : ${record.prenom} ${record.nom} (${record.code})\n`
+        + `• Référence : ${record.dpay.ref}\n`
+        + `• Payeur : ${record.dpay.payer ? formatPhone(record.dpay.payer) : formatPhone(record.tel)}`
+        + (alsoValidate ? "\n\nLe paiement sera confirmé ET l’inscription validée." : ""),
+      );
+      if (!ok) return;
+    }
+    setBusyCode(record.code);
+    setNotice(null);
+    try {
+      const { error } = await supabaseClient.rpc("review_payment_declaration", {
+        p_code: record.code,
+        p_decision: decision,
+        p_reason: reason,
+      });
+      if (error) throw error;
+      const declaration = { ...record.dpay, status: decision, reason: reason || undefined };
+      let nextStatus = record.statut;
+      let warning = "";
+      if (decision === "ok") {
+        const { data: rows } = await supabaseClient.from("payments").select("*").eq("code", record.code);
+        const payments = (rows || [])
+          .map((row, index) => toPaymentRecord(row as Record<string, unknown>, index + meta.seq))
+          .filter((p): p is PaymentRecord => Boolean(p));
+        setMeta((current) => ({
+          ...current,
+          pay: [...current.pay.filter((p) => p.code !== record.code), ...payments],
+        }));
+        if (alsoValidate && record.statut !== "valide" && record.statut !== "validee") {
+          const { error: valErr } = await supabaseClient.rpc("transition_pilgrim_status", {
+            p_code: record.code,
+            p_status: "valide",
+            p_motif: "",
+          });
+          if (valErr) warning = valErr.message || "Validation de l’inscription à finaliser manuellement.";
+          else nextStatus = "valide";
+        }
+      }
+      setRecords((current) =>
+        current.map((item) =>
+          item.code === record.code ? { ...item, dpay: declaration, statut: nextStatus } : item,
+        ),
+      );
+      if (decision === "ok") {
+        setNotice(
+          warning
+            ? { kind: "info", text: `Paiement ${opLabel} confirmé. ${warning}` }
+            : { kind: "ok", text: alsoValidate ? `Paiement ${opLabel} confirmé et inscription validée !` : `Paiement ${opLabel} confirmé et inscrit en caisse.` },
+        );
+      } else {
+        setNotice({ kind: "ok", text: `Paiement ${opLabel} rejeté.` });
+      }
+    } catch (err) {
+      setNotice({ kind: "error", text: err instanceof Error ? err.message : "Action impossible." });
+    } finally {
+      setBusyCode("");
+    }
+  }
+
+  async function handleValidateRegistration(record: PilgrimRecord) {
+    if (!supabaseClient) return;
+    setBusyCode(record.code);
+    setNotice(null);
+    try {
+      const { error } = await supabaseClient.rpc("transition_pilgrim_status", {
+        p_code: record.code,
+        p_status: "valide",
+        p_motif: "",
+      });
+      if (error) throw error;
+      setRecords((current) =>
+        current.map((item) => (item.code === record.code ? { ...item, statut: "valide" } : item)),
+      );
+      setNotice({ kind: "ok", text: `Inscription de ${record.prenom} ${record.nom} validée.` });
+    } catch (err) {
+      setNotice({ kind: "error", text: err instanceof Error ? err.message : "Validation impossible." });
+    } finally {
+      setBusyCode("");
+    }
+  }
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return records.filter((r) => {
       if (cebFilter && String(r.cebId || "") !== cebFilter) return false;
       if (campaignFilter && String(r.campaignId || "") !== campaignFilter) return false;
       if (statusFilter && canonicalPilgrimStatus(r.statut) !== statusFilter) return false;
-      if (q && !`${r.nom} ${r.prenom} ${r.code} ${r.tel} ${r.ceb || ""}`.toLowerCase().includes(q)) return false;
+      if (q && !`${r.nom} ${r.prenom} ${r.code} ${r.tel} ${r.ceb || ""} ${r.dpay?.ref || ""}`.toLowerCase().includes(q)) return false;
       return true;
     });
   }, [records, search, cebFilter, campaignFilter, statusFilter]);
@@ -637,9 +773,11 @@ export function AdminGlobalPilgrimsPage() {
         <h1>Tous les pèlerins ({filtered.length})</h1>
       </div>
 
+      {notice && <div className={`react-notice ${notice.kind}`} role="status">{notice.text}</div>}
+
       <section className="react-card">
         <div className="react-form-row">
-          <label>Rechercher<input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Nom, prénom, code, tél…" /></label>
+          <label>Rechercher<input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Nom, prénom, code, tél, réf.…" /></label>
           <label>CEB
             <select value={cebFilter} onChange={(e) => setCebFilter(e.target.value)}>
               <option value="">Toutes les CEB</option>
@@ -673,11 +811,14 @@ export function AdminGlobalPilgrimsPage() {
             <div className="react-admin-row" key={r.code}>
               <div>
                 <b>{r.prenom} {r.nom}</b> <span className="mu">({r.code})</span>
-                <p className="mu">CEB : {r.ceb || "—"} · Tél : {formatPhone(r.tel)} · Paiement : {r.dpay?.mode || r.paiement} ({r.dpay?.status || "—"})</p>
+                <p className="mu">
+                  CEB : {r.ceb || "—"} · Tél : {formatPhone(r.tel)} · Paiement :{" "}
+                  <b>{paymentModeLabel(r.dpay?.mode || r.paiement)}</b> ({paymentStatusLabel(r.dpay?.status)})
+                </p>
               </div>
-              <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
+              <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
                 <span className="react-badge">{canonicalPilgrimStatus(r.statut)}</span>
-                <button className="btn sm sec" type="button" onClick={() => setSelected(r)}>Détails</button>
+                <button className="btn sm sec" type="button" onClick={() => setSelectedCode(r.code)}>Détails</button>
               </div>
             </div>
           ))}
@@ -697,14 +838,79 @@ export function AdminGlobalPilgrimsPage() {
                 }
               />
             </div>
-            <div style={{ display: "grid", gap: "0.5rem", flex: "1 1 280px", alignContent: "start" }}>
+            <div style={{ display: "grid", gap: "0.6rem", flex: "1 1 280px", alignContent: "start" }}>
               <h2>Détails — {selected.prenom} {selected.nom} ({selected.code})</h2>
               <p><b>CEB :</b> {selected.ceb || "—"} · <b>Paroisse :</b> {PARISHES.find((p) => p.id === selected.par)?.name || selected.par}</p>
               <p><b>Téléphone :</b> {formatPhone(selected.tel)} · <b>Date de naissance :</b> {selected.dob}</p>
-              <p><b>Statut :</b> {canonicalPilgrimStatus(selected.statut)} · <b>Paiement :</b> {selected.dpay ? `${selected.dpay.mode} (${selected.dpay.ref}) - ${selected.dpay.status}` : selected.paiement}</p>
-              <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap", marginTop: "0.5rem" }}>
+              <p><b>Statut dossier :</b> <span className="react-badge">{canonicalPilgrimStatus(selected.statut)}</span></p>
+              <div className="react-subsection">
+                <b>Paiement Wave / Orange Money</b>
+                {selected.dpay ? (
+                  <>
+                    <p className="mu" style={{ margin: 0 }}>
+                      {paymentModeLabel(selected.dpay.mode)} · <b>{formatMoney(selected.dpay.amount || 0)}</b> · Statut : <b>{paymentStatusLabel(selected.dpay.status)}</b>
+                    </p>
+                    <p className="mu" style={{ margin: 0 }}>
+                      Réf. : <b>{selected.dpay.ref}</b> · Payeur : <b>{selected.dpay.payer ? formatPhone(selected.dpay.payer) : "—"}</b>
+                      {selected.dpay.number ? <> · Reçu sur : <b>{formatPhone(selected.dpay.number)}</b></> : null}
+                    </p>
+                    {selected.dpay.reason && <p className="mu" style={{ margin: 0, color: "var(--ko)" }}>Motif : {selected.dpay.reason}</p>}
+                  </>
+                ) : (
+                  <p className="mu" style={{ margin: 0 }}>Aucun paiement en ligne déclaré ({paymentModeLabel(selected.paiement)}).</p>
+                )}
+
+                {user?.role === "admin" && selected.dpay && (selected.dpay.status === "pend" || selected.dpay.status === "verifie_ceb") && (
+                  <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                    <button
+                      className="btn sm"
+                      type="button"
+                      disabled={busyCode === selected.code}
+                      onClick={() => void handleReviewPayment(selected, "ok", true)}
+                    >
+                      {busyCode === selected.code ? "Validation…" : "Confirmer reçu & valider"}
+                    </button>
+                    <button
+                      className="btn sm sec"
+                      type="button"
+                      disabled={busyCode === selected.code}
+                      onClick={() => void handleReviewPayment(selected, "ok", false)}
+                    >
+                      Confirmer paiement reçu
+                    </button>
+                    <button
+                      className="btn sm sec"
+                      type="button"
+                      disabled={busyCode === selected.code}
+                      onClick={() => void handleReviewPayment(selected, "rej")}
+                    >
+                      Rejeter le paiement
+                    </button>
+                  </div>
+                )}
+
+                {user?.role === "admin"
+                  && selected.dpay?.status === "ok"
+                  && selected.statut !== "valide"
+                  && selected.statut !== "validee"
+                  && selected.statut !== "refuse"
+                  && selected.statut !== "annule"
+                  && selected.statut !== "annulee" && (
+                  <div>
+                    <button
+                      className="btn sm"
+                      type="button"
+                      disabled={busyCode === selected.code}
+                      onClick={() => void handleValidateRegistration(selected)}
+                    >
+                      Valider l’inscription
+                    </button>
+                  </div>
+                )}
+              </div>
+              <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap", marginTop: "0.25rem" }}>
                 <button
-                  className="btn sm"
+                  className="btn sm sec"
                   type="button"
                   onClick={() => void downloadSingleBadgePdf(
                     selected,
@@ -714,7 +920,7 @@ export function AdminGlobalPilgrimsPage() {
                 >
                   Télécharger le badge (PDF)
                 </button>
-                <button className="btn sec sm" type="button" onClick={() => setSelected(null)}>Fermer</button>
+                <button className="btn sec sm" type="button" onClick={() => setSelectedCode(null)}>Fermer</button>
               </div>
             </div>
           </div>
