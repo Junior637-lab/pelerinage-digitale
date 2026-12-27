@@ -3437,8 +3437,8 @@ export function AdminAnalyticsPage() {
                   offset += pct; return el;
                 });
               })()}
-              <circle r="10" cx="21" cy="21" fill="white" />
-              <text x="21" y="22" textAnchor="middle" fontSize="5" fill="#334155" fontWeight="700">{scoped.length}</text>
+              <circle r="10" cx="21" cy="21" fill="var(--card)" />
+              <text x="21" y="22" textAnchor="middle" fontSize="5" fill="var(--tx)" fontWeight="700">{scoped.length}</text>
             </svg>
             <div>
               {statusCounts.map(([label,count],i)=>(<div key={label} style={{display:"flex",alignItems:"center",gap:8,margin:"6px 0"}}><span style={{width:12,height:12,background:statusColors[i],borderRadius:3,display:"inline-block"}} />{label}: <b>{count}</b></div>))}

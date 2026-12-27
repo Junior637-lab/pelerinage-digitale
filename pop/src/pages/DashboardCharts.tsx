@@ -629,7 +629,23 @@ function DioceseMap3D({ activeRecords }: { activeRecords: PilgrimRecord[] }) {
         canvas.addEventListener("pointercancel", onPointerCancel);
         canvas.addEventListener("wheel", onWheel, { passive: false });
 
+        const resizeObserver = typeof ResizeObserver !== "undefined" && canvas.parentElement
+          ? new ResizeObserver(() => {
+              const nextW = canvas.parentElement?.clientWidth || width;
+              if (nextW <= 0) return;
+              const nextH = Math.max(260, Math.min(440, Math.round(nextW * 0.68)));
+              camera.aspect = nextW / nextH;
+              camera.updateProjectionMatrix();
+              renderer.setSize(nextW, nextH, false);
+              canvas.style.height = `${nextH}px`;
+            })
+          : null;
+        if (resizeObserver && canvas.parentElement) {
+          resizeObserver.observe(canvas.parentElement);
+        }
+
         cleanupListeners = () => {
+          resizeObserver?.disconnect();
           canvas.removeEventListener("pointerdown", onPointerDown);
           canvas.removeEventListener("pointermove", onPointerMove);
           canvas.removeEventListener("pointerup", onPointerUp);

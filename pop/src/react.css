@@ -101,6 +101,70 @@ main.react-main {
   color: #1a1300;
 }
 .react-menu-toggle { display: none; }
+.react-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.react-header-actions .react-nav {
+  order: 1;
+}
+.react-theme-toggle {
+  order: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 11px;
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+  flex-shrink: 0;
+}
+.react-theme-toggle:hover {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(243, 213, 122, 0.75);
+}
+.react-theme-toggle span[aria-hidden="true"] {
+  font-size: 14px;
+  line-height: 1;
+}
+.react-theme-switch {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--bd);
+  border-radius: 10px;
+  background: var(--pr2);
+}
+.react-theme-switch button {
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--mu);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s, color 0.15s;
+}
+.react-theme-switch button.active {
+  background: var(--card);
+  color: var(--pr);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+}
 
 .react-topline {
   display: flex;
@@ -346,6 +410,8 @@ main.react-main {
   border-radius: 14px;
   padding: 22px;
   margin: 14px 0;
+  min-width: 0;
+  max-width: 100%;
   box-shadow: 0 2px 10px rgba(15, 31, 58, 0.04);
 }
 .react-card h2 { margin-top: 0; font-size: 18px; letter-spacing: -0.015em; }
@@ -938,7 +1004,21 @@ main.react-main {
     width: 38px;
     height: 38px;
   }
-  .react-nav {
+  .react-header-actions {
+    display: contents;
+  }
+  .react-theme-toggle {
+    order: 2;
+    margin-left: auto;
+    min-height: 40px;
+    padding: 0 11px;
+  }
+  .react-theme-toggle-label {
+    display: none;
+  }
+  .react-nav,
+  .react-header-actions .react-nav {
+    order: 4;
     display: none;
     flex: 1 0 100%;
     align-items: stretch;
@@ -951,11 +1031,12 @@ main.react-main {
   .react-nav a, .react-nav-account { text-align: left; padding: 11px 12px; font-size: 14px; }
   .react-nav .react-nav-cta { margin-left: 0; margin-top: 4px; text-align: center; }
   .react-menu-toggle {
+    order: 3;
     display: inline-grid;
     place-items: center;
     width: 40px;
     height: 40px;
-    margin-left: auto;
+    margin-left: 0;
     padding: 0;
     border: 1px solid rgba(255,255,255,.35);
     border-radius: 10px;
@@ -1054,7 +1135,9 @@ main.react-main {
   .react-grid-2,
   .react-chart-age-grid,
   .react-chart-lgm,
-  .react-chart-lgm-grid { grid-template-columns: 1fr; }
+  .react-chart-lgm-grid { grid-template-columns: minmax(0, 1fr); }
+  .react-chart-dw { flex-direction: column; align-items: center; text-align: left; }
+  .react-chart-lg { width: 100%; min-width: 0; }
   .react-kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
@@ -1183,8 +1266,15 @@ main.react-main {
 
 .react-chart-stack {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   margin: 14px 0;
+  min-width: 0;
+  max-width: 100%;
+}
+.react-chart-stack > * {
+  min-width: 0;
+  max-width: 100%;
 }
 .react-chart-stack > .react-card,
 .react-chart-stack > .react-grid-2 {
@@ -1239,11 +1329,16 @@ main.react-main {
   font-weight: 750;
 }
 .react-chart-vc {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   padding-bottom: 4px;
 }
 .react-chart-ax {
   display: block;
+  margin-inline: auto;
 }
 .react-chart-ax .gl {
   stroke: var(--bd);
@@ -1322,8 +1417,13 @@ main.react-main {
 }
 .react-chart-age-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: 18px;
+  min-width: 0;
+}
+.react-chart-age-grid > * {
+  min-width: 0;
+  max-width: 100%;
 }
 .react-chart-age-grid h3 {
   margin: 0 0 10px;
@@ -1337,6 +1437,15 @@ main.react-main {
   border: 1px solid var(--bd);
   background: linear-gradient(180deg, #dfeaf3, #f4f7fa);
   margin-top: 8px;
+  max-width: 100%;
+}
+:root[data-theme="dark"] .react-chart-m3 {
+  background: linear-gradient(180deg, #132542, #0d1a30);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .react-chart-m3 {
+    background: linear-gradient(180deg, #132542, #0d1a30);
+  }
 }
 .react-chart-m3 canvas {
   width: 100%;

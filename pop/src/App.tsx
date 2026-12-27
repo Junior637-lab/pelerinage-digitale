@@ -10,8 +10,27 @@ import {
 } from "react-router-dom";
 import type { UserRole } from "./domain";
 import { AppProvider, useApp } from "./AppContext";
+import { readTheme, writeTheme } from "./storage";
 import logoUrl from "../assets/logo.png";
 import "./react.css";
+
+type ThemeChoice = "auto" | "light" | "dark";
+
+function resolveTheme(choice: ThemeChoice): "light" | "dark" {
+  if (choice === "light" || choice === "dark") return choice;
+  return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+function applyTheme(choice: ThemeChoice) {
+  if (choice === "light" || choice === "dark") {
+    document.documentElement.setAttribute("data-theme", choice);
+  } else {
+    document.documentElement.removeAttribute("data-theme");
+  }
+  const effective = resolveTheme(choice);
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", effective === "dark" ? "#0a1424" : "#1d4f9f");
+}
 
 const HomePage = lazy(() => import("./Screens").then((pages) => ({ default: pages.HomePage })));
 const PilgrimagesPage = lazy(() => import("./Screens").then((pages) => ({ default: pages.PilgrimagesPage })));
@@ -59,10 +78,36 @@ function AppLayout() {
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [theme, setTheme] = useState<ThemeChoice>(() => {
+    const saved = readTheme();
+    return saved === "light" || saved === "dark" ? saved : "auto";
+  });
+  const [effectiveTheme, setEffectiveTheme] = useState<"light" | "dark">(() => {
+    const saved = readTheme();
+    return resolveTheme(saved === "light" || saved === "dark" ? saved : "auto");
+  });
   const [error, setError] = useState("");
   const isAdminSpace = location.pathname.startsWith("/admin") && (user?.role === "admin" || user?.role === "paroisse");
   const isResponsableSpace = location.pathname.startsWith("/responsable") && user?.role === "responsable_ceb" && user.status === "active";
   const isManagement = isAdminSpace || isResponsableSpace;
+
+  useEffect(() => {
+    applyTheme(theme);
+    writeTheme(theme);
+    setEffectiveTheme(resolveTheme(theme));
+    if (theme !== "auto" || !window.matchMedia) return;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = () => {
+      applyTheme("auto");
+      setEffectiveTheme(mq.matches ? "dark" : "light");
+    };
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, [theme]);
+
+  function toggleLightDark() {
+    setTheme(effectiveTheme === "dark" ? "light" : "dark");
+  }
 
   useEffect(() => {
     setMenuOpen(false);
@@ -206,42 +251,54 @@ function AppLayout() {
           </Link>
           <div><span className="react-eyebrow">PLATEFORME DES PÈLERINAGES</span><b>Pèlerinages Digital</b></div>
         </div>
-        {isManagement ? (
+        <div className="react-header-actions">
           <button
             type="button"
-            className="react-menu-toggle"
-            aria-label={sidebarOpen ? "Fermer le menu de l’espace" : "Ouvrir le menu de l’espace"}
-            aria-expanded={sidebarOpen}
-            onClick={() => setSidebarOpen((open) => !open)}
+            className="react-theme-toggle"
+            aria-label={effectiveTheme === "dark" ? "Passer au thème clair" : "Passer au thème sombre"}
+            title={effectiveTheme === "dark" ? "Thème clair" : "Thème sombre"}
+            onClick={toggleLightDark}
           >
-            {sidebarOpen ? "✕" : "☰"}
+            <span aria-hidden="true">{effectiveTheme === "dark" ? "☀" : "☾"}</span>
+            <span className="react-theme-toggle-label">{effectiveTheme === "dark" ? "Clair" : "Sombre"}</span>
           </button>
-        ) : <>
-          <button
-            type="button"
-            className="react-menu-toggle"
-            aria-label={menuOpen ? "Fermer le menu" : "Ouvrir le menu"}
-            aria-expanded={menuOpen}
-            onClick={() => setMenuOpen((open) => !open)}
-          >
-            {menuOpen ? "✕" : "☰"}
-          </button>
-          <nav className={menuOpen ? "react-nav open" : "react-nav"} aria-label="Navigation principale">
-            <Link className={location.pathname === "/" ? "active" : ""} to="/" onClick={() => setMenuOpen(false)}>Accueil</Link>
-            <Link className={location.pathname === "/pelerinages" ? "active" : ""} to="/pelerinages" onClick={() => setMenuOpen(false)}>Pèlerinages</Link>
-            <Link className={location.pathname === "/historique" ? "active" : ""} to="/historique" onClick={() => setMenuOpen(false)}>Découvrir</Link>
-            <Link className={location.pathname === "/inscription" ? "active" : ""} to={user?.role === "pelerin" ? "/pelerin/inscription" : "/inscription"} onClick={() => setMenuOpen(false)}>S’inscrire</Link>
-            {user?.role === "pelerin" && <Link className={location.pathname === "/suivi" || location.pathname === "/pelerin/dashboard" ? "active" : ""} to="/pelerin/dashboard" onClick={() => setMenuOpen(false)}>Mon suivi</Link>}
-            {user?.role === "pelerin" && <Link className={location.pathname === "/pelerin/badge" ? "active" : ""} to="/pelerin/badge" onClick={() => setMenuOpen(false)}>Mon badge</Link>}
-            <Link className={location.pathname === "/aide" ? "active" : ""} to="/aide" onClick={() => setMenuOpen(false)}>Aide</Link>
-            {user?.role === "pelerin" && <Link className={location.pathname === "/pelerin/profil" ? "active" : ""} to="/pelerin/profil" onClick={() => setMenuOpen(false)}>Mon profil</Link>}
-            {user?.role === "responsable_ceb" && <Link to={user.status === "pending" ? "/responsable/activation" : "/responsable/dashboard"} onClick={() => setMenuOpen(false)}>Espace Responsable de CEB</Link>}
-            {(user?.role === "admin" || user?.role === "paroisse") && <Link to="/admin/dashboard" onClick={() => setMenuOpen(false)}>Administration</Link>}
-            {!user ? <Link className="react-nav-cta" to="/connexion" onClick={() => setMenuOpen(false)}>Connexion</Link> : (
-              <button type="button" className="react-nav-account" onClick={() => void logOut()}>Déconnexion</button>
-            )}
-          </nav>
-        </>}
+          {isManagement ? (
+            <button
+              type="button"
+              className="react-menu-toggle"
+              aria-label={sidebarOpen ? "Fermer le menu de l’espace" : "Ouvrir le menu de l’espace"}
+              aria-expanded={sidebarOpen}
+              onClick={() => setSidebarOpen((open) => !open)}
+            >
+              {sidebarOpen ? "✕" : "☰"}
+            </button>
+          ) : <>
+            <button
+              type="button"
+              className="react-menu-toggle"
+              aria-label={menuOpen ? "Fermer le menu" : "Ouvrir le menu"}
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((open) => !open)}
+            >
+              {menuOpen ? "✕" : "☰"}
+            </button>
+            <nav className={menuOpen ? "react-nav open" : "react-nav"} aria-label="Navigation principale">
+              <Link className={location.pathname === "/" ? "active" : ""} to="/" onClick={() => setMenuOpen(false)}>Accueil</Link>
+              <Link className={location.pathname === "/pelerinages" ? "active" : ""} to="/pelerinages" onClick={() => setMenuOpen(false)}>Pèlerinages</Link>
+              <Link className={location.pathname === "/historique" ? "active" : ""} to="/historique" onClick={() => setMenuOpen(false)}>Découvrir</Link>
+              <Link className={location.pathname === "/inscription" ? "active" : ""} to={user?.role === "pelerin" ? "/pelerin/inscription" : "/inscription"} onClick={() => setMenuOpen(false)}>S’inscrire</Link>
+              {user?.role === "pelerin" && <Link className={location.pathname === "/suivi" || location.pathname === "/pelerin/dashboard" ? "active" : ""} to="/pelerin/dashboard" onClick={() => setMenuOpen(false)}>Mon suivi</Link>}
+              {user?.role === "pelerin" && <Link className={location.pathname === "/pelerin/badge" ? "active" : ""} to="/pelerin/badge" onClick={() => setMenuOpen(false)}>Mon badge</Link>}
+              <Link className={location.pathname === "/aide" ? "active" : ""} to="/aide" onClick={() => setMenuOpen(false)}>Aide</Link>
+              {user?.role === "pelerin" && <Link className={location.pathname === "/pelerin/profil" ? "active" : ""} to="/pelerin/profil" onClick={() => setMenuOpen(false)}>Mon profil</Link>}
+              {user?.role === "responsable_ceb" && <Link to={user.status === "pending" ? "/responsable/activation" : "/responsable/dashboard"} onClick={() => setMenuOpen(false)}>Espace Responsable de CEB</Link>}
+              {(user?.role === "admin" || user?.role === "paroisse") && <Link to="/admin/dashboard" onClick={() => setMenuOpen(false)}>Administration</Link>}
+              {!user ? <Link className="react-nav-cta" to="/connexion" onClick={() => setMenuOpen(false)}>Connexion</Link> : (
+                <button type="button" className="react-nav-account" onClick={() => void logOut()}>Déconnexion</button>
+              )}
+            </nav>
+          </>}
+        </div>
       </header>
       {error && <div className="react-global-error" role="alert">{error}</div>}
       <div className="react-topline">
@@ -310,6 +367,11 @@ function AppLayout() {
               ))}
             </nav>
             <div className="react-management-footer">
+              <div className="react-theme-switch" role="group" aria-label="Thème d’affichage">
+                <button type="button" className={theme === "light" ? "active" : ""} onClick={() => setTheme("light")}>☀ Clair</button>
+                <button type="button" className={theme === "dark" ? "active" : ""} onClick={() => setTheme("dark")}>☾ Sombre</button>
+                <button type="button" className={theme === "auto" ? "active" : ""} onClick={() => setTheme("auto")}>Auto</button>
+              </div>
               {user?.role === "pelerin" && <Link className="react-management-site-link" to="/" onClick={() => setSidebarOpen(false)}>Accueil / Explications du site</Link>}
               <button type="button" className="react-management-logout" onClick={() => void logOut()}>Déconnexion</button>
             </div>

@@ -1,6 +1,14 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { readTheme } from "./storage";
+
+const initialTheme = readTheme();
+if (initialTheme === "light" || initialTheme === "dark") {
+  document.documentElement.setAttribute("data-theme", initialTheme);
+} else {
+  document.documentElement.removeAttribute("data-theme");
+}
 
 const rootElement = document.getElementById("root");
 if (!rootElement) {
