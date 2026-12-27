@@ -509,7 +509,7 @@ export function AdminPaymentsPage() {
       </div>
 
       <section className="react-card">
-        <div className="react-form-row" style={{ marginBottom: "1rem" }}>
+        <div className="react-form-row-3" style={{ marginBottom: "1rem" }}>
           <label>Rechercher (pèlerin, code, réf. transaction)
             <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Nom, code ou référence Wave/OM…" />
           </label>
@@ -527,7 +527,7 @@ export function AdminPaymentsPage() {
           </label>
         </div>
 
-        <div className="react-tabs" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", marginBottom: 0 }}>
+        <div className="react-tabs react-tabs-scroll" style={{ marginBottom: 0 }}>
           <button type="button" className={tab === "pending" ? "active" : ""} onClick={() => setTab("pending")}>À contrôler ({declared.length})</button>
           <button type="button" className={tab === "journal" ? "active" : ""} onClick={() => setTab("journal")}>Journal ({filteredJournal.length})</button>
           <button type="button" className={tab === "balances" ? "active" : ""} onClick={() => setTab("balances")}>Soldes pèlerins</button>
@@ -549,7 +549,7 @@ export function AdminPaymentsPage() {
               const isBusy = busyCode === record.code;
               return (
                 <div className="react-admin-row" key={record.code} style={{ flexWrap: "wrap", gap: "0.9rem", alignItems: "flex-start" }}>
-                  <div style={{ flex: "1 1 320px", display: "grid", gap: "0.25rem" }}>
+                  <div style={{ flex: "1 1 220px", minWidth: 0, display: "grid", gap: "0.25rem" }}>
                     <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
                       <b>{record.prenom} {record.nom}</b>
                       <span className="mu">({record.code} · {record.ceb || "CEB non précisée"})</span>
@@ -615,12 +615,12 @@ export function AdminPaymentsPage() {
               const canceled = payment.ann || wasReversed;
               return (
                 <div className="react-admin-row" key={`${payment.id}-${payment.code}`} style={{ flexWrap: "wrap", gap: "0.75rem" }}>
-                  <div>
+                  <div style={{ flex: "1 1 220px", minWidth: 0 }}>
                     <b>{paymentReference(payment)} · {record.prenom} {record.nom}</b>
                     <p className="mu">{record.code} · {record.ceb || "—"} · {new Date(payment.date).toLocaleString("fr-FR")}</p>
                     <p className="mu">{modeLabel(payment.mode)}{payment.ref ? ` · Réf. ${payment.ref}` : ""} · {payment.rev ? "Contre-passation" : canceled ? "Annulé" : "Validé"}</p>
                   </div>
-                  <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
+                  <div className="react-row-actions">
                     <b>{formatMoney(payment.montant)}</b>
                     <button className="btn sm sec" type="button" onClick={() => void downloadReceipt(record, payment)}>Reçu PDF</button>
                     {user?.role === "admin" && payment.montant > 0 && !payment.rev && !canceled && (
@@ -646,8 +646,8 @@ export function AdminPaymentsPage() {
               const paid = meta.pay.filter((p) => p.code === record.code).reduce((sum, p) => sum + p.montant, 0);
               const remaining = Math.max(0, due - paid);
               return (
-                <div className="react-admin-row" key={record.code}>
-                  <div>
+                <div className="react-admin-row" key={record.code} style={{ flexWrap: "wrap", gap: "0.75rem" }}>
+                  <div style={{ flex: "1 1 220px", minWidth: 0 }}>
                     <b>{record.prenom} {record.nom}</b> <span className="mu">({record.code} · {record.ceb || "—"})</span>
                     <p className="mu">Attendu : {formatMoney(due)} · Réglé : {formatMoney(paid)}</p>
                   </div>
@@ -663,7 +663,7 @@ export function AdminPaymentsPage() {
       {tab === "close" && (
         <section className="react-card">
           <h2>Clôture de caisse journalière</h2>
-          <label style={{ maxWidth: 260, display: "grid", gap: 6, marginBottom: "1rem" }}>
+          <label className="react-close-date">
             Date de clôture
             <input type="date" value={closeDate} onChange={(e) => setCloseDate(e.target.value)} />
           </label>
@@ -673,7 +673,7 @@ export function AdminPaymentsPage() {
               const received = entries.filter(({ payment }) => payment.montant > 0).reduce((s, { payment }) => s + payment.montant, 0);
               const reversed = entries.filter(({ payment }) => payment.montant < 0).reduce((s, { payment }) => s + payment.montant, 0);
               return (
-                <div className="react-admin-row" key={mode}>
+                <div className="react-admin-row react-close-row" key={mode}>
                   <b>{label}</b>
                   <span>{entries.length} op.</span>
                   <span>Encaissé : {formatMoney(received)}</span>
@@ -741,7 +741,7 @@ export function AdminPaymentsPage() {
                       <b>{n.op === "wave" ? "Wave" : "Orange Money"} · Numéro {n.slot}</b>
                       <p className="mu">{formatPhone(n.num) || "Non configuré"}{n.label ? ` · ${n.label}` : ""}</p>
                     </div>
-                    <div style={{ textAlign: "right" }}>
+                    <div className="react-money-meta">
                       <span className="react-badge">{active ? "Actif" : "Inactif"}</span>
                       <p className="mu" style={{ marginTop: 4 }}>{formatMoney(received)}</p>
                     </div>

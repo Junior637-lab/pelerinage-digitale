@@ -218,7 +218,7 @@ export function PelerinDashboardPage() {
                         <PilgrimBadge record={r} campaign={recordCampaign} />
                       </div>
                     )}
-                    <div style={{ display: "grid", gap: "0.75rem", flex: "1 1 280px", alignContent: "start" }}>
+                    <div style={{ display: "grid", gap: "0.75rem", flex: "1 1 220px", minWidth: 0, alignContent: "start" }}>
                       <div style={{ display: "flex", justifyContent: "space-between", width: "100%", flexWrap: "wrap", gap: "0.75rem", alignItems: "flex-start" }}>
                         <div>
                           <b>{r.code} · {PILGRIMAGES[r.pel]?.shortName} {r.ed}</b>
@@ -295,7 +295,7 @@ export function PelerinDashboardPage() {
 }
 
 export function PelerinProfilePage() {
-  const { user, updateMyProfile } = useApp();
+  const { user, records, activeCampaign, updateMyProfile, syncMyRecords } = useApp();
   const [prenom, setPrenom] = useState(user?.prenom || "");
   const [nom, setNom] = useState(user?.nomFamille || "");
   const [phone, setPhone] = useState(user?.phone || "");
@@ -303,21 +303,74 @@ export function PelerinProfilePage() {
   const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
+  useEffect(() => {
+    setPrenom(user?.prenom || "");
+    setNom(user?.nomFamille || "");
+    setPhone(user?.phone || "");
+  }, [user?.prenom, user?.nomFamille, user?.phone]);
+
+  useEffect(() => {
+    if (user) {
+      void syncMyRecords().catch(() => undefined);
+    }
+  }, [user, syncMyRecords]);
+
+  const myRecords = useMemo(
+    () =>
+      records
+        .filter((r) => r.uid === user?.id)
+        .sort((a, b) => b.at.localeCompare(a.at)),
+    [records, user?.id],
+  );
+  const activeRecords = useMemo(
+    () => myRecords.filter((r) => r.statut !== "annule" && r.statut !== "annulee" && r.statut !== "refuse"),
+    [myRecords],
+  );
+  const latestRecord = activeRecords[0] || myRecords[0] || null;
+  const latestParish = latestRecord
+    ? PARISHES.find((p) => p.id === latestRecord.par)
+    : undefined;
+
+  const fullName = [prenom.trim() || user?.prenom, nom.trim() || user?.nomFamille].filter(Boolean).join(" ")
+    || user?.nom
+    || "Pèlerin";
+  const initials = fullName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() || "")
+    .join("") || "P";
+
+  const hasChanges =
+    prenom.trim() !== (user?.prenom || "").trim()
+    || nom.trim() !== (user?.nomFamille || "").trim()
+    || normalizePhone(phone) !== normalizePhone(user?.phone || "");
+
+  function resetForm() {
+    setPrenom(user?.prenom || "");
+    setNom(user?.nomFamille || "");
+    setPhone(user?.phone || "");
+    setFieldErrors({});
+    setNotice(null);
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     setNotice(null);
     const nextErrors: Record<string, string> = {};
     if (!prenom.trim()) nextErrors.prenom = "Le prénom est obligatoire.";
     if (!nom.trim()) nextErrors.nom = "Le nom est obligatoire.";
-    if (!isValidSenegalPhone(phone)) nextErrors.phone = "Saisissez un numéro de téléphone sénégalais valide (ex : 77 123 45 67).";
+    if (!isValidSenegalPhone(phone)) {
+      nextErrors.phone = "Saisissez un numéro de téléphone sénégalais valide (ex : 77 123 45 67).";
+    }
     setFieldErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
     setBusy(true);
     try {
-      await updateMyProfile({ prenom, nom, phone: normalizePhone(phone) });
-      setNotice({ kind: "ok", text: "Vos informations personnelles ont été mises à jour." });
+      await updateMyProfile({ prenom: prenom.trim(), nom: nom.trim(), phone: normalizePhone(phone) });
+      setNotice({ kind: "ok", text: "Vos informations personnelles ont été enregistrées avec succès." });
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Mise à jour impossible.";
+      const message = getSupabaseErrorMessage(err, "Mise à jour impossible.");
       if (message.toLowerCase().includes("téléphone") || message.toLowerCase().includes("telephone")) {
         setFieldErrors({ phone: message });
       } else {
@@ -330,35 +383,206 @@ export function PelerinProfilePage() {
 
   return (
     <div className="react-page react-content">
-      <div className="react-page-title">
-        <span className="react-eyebrow">ESPACE PÈLERIN</span>
-        <h1>Mon profil personnel</h1>
-        <p className="mu">Seules vos informations personnelles peuvent être modifiées. Votre rôle et vos accès sont protégés.</p>
-      </div>
-      <section className="react-card react-narrow-card">
-        {notice && <div className={`react-notice ${notice.kind}`}>{notice.text}</div>}
-        <form className="react-form" onSubmit={(e) => void submit(e)} noValidate>
-          <label>E-mail<input disabled value={user?.email || ""} /></label>
-          <div className="react-form-row">
-            <label>Prénom *
-              <input required value={prenom} aria-invalid={Boolean(fieldErrors.prenom)} aria-describedby={fieldErrors.prenom ? "profile-prenom-error" : undefined} onChange={(e) => { setPrenom(e.target.value); setFieldErrors((c) => ({ ...c, prenom: "" })); }} />
-            </label>
-            <label>Nom *
-              <input required value={nom} aria-invalid={Boolean(fieldErrors.nom)} aria-describedby={fieldErrors.nom ? "profile-nom-error" : undefined} onChange={(e) => { setNom(e.target.value); setFieldErrors((c) => ({ ...c, nom: "" })); }} />
-            </label>
+      {/* En-tête profil */}
+      <section className="react-profile-hero">
+        <div className="react-profile-hero-main">
+          <div className="react-profile-avatar">
+            {latestRecord?.photo ? (
+              <img src={latestRecord.photo} alt={fullName} />
+            ) : (
+              <span>{initials}</span>
+            )}
           </div>
-          {fieldErrors.prenom && <p id="profile-prenom-error" className="react-field-error" role="alert">{fieldErrors.prenom}</p>}
-          {fieldErrors.nom && <p id="profile-nom-error" className="react-field-error" role="alert">{fieldErrors.nom}</p>}
-          <label>Téléphone *
-            <input required value={phone} aria-invalid={Boolean(fieldErrors.phone)} aria-describedby={fieldErrors.phone ? "profile-phone-error" : "profile-phone-hint"} onChange={(e) => { setPhone(e.target.value); setFieldErrors((c) => ({ ...c, phone: "" })); }} placeholder="77 123 45 67" />
-          </label>
-          {fieldErrors.phone ? <p id="profile-phone-error" className="react-field-error" role="alert">{fieldErrors.phone}</p> : <p id="profile-phone-hint" className="react-field-hint">Format sénégalais, ex. 77 123 45 67.</p>}
-          <div style={{ display: "flex", gap: "0.75rem" }}>
-            <button className="btn" disabled={busy}>{busy ? "Enregistrement…" : "Enregistrer"}</button>
-            <Link className="btn sec" to="/">Retour à l’accueil</Link>
+          <div className="react-profile-identity">
+            <span className="react-eyebrow">ESPACE PÈLERIN · MON COMPTE</span>
+            <h1>{fullName}</h1>
+            <p>
+              {user?.email || "E-mail non renseigné"}
+              {user?.phone ? ` · ${formatPhone(user.phone)}` : ""}
+            </p>
+            <div className="react-profile-pills">
+              <span className="react-profile-pill">Compte pèlerin</span>
+              <span className="react-profile-pill ok">Actif</span>
+              {latestRecord && (
+                <span className="react-profile-pill gold">Badge {latestRecord.code}</span>
+              )}
+            </div>
           </div>
-        </form>
+        </div>
+        <div className="react-profile-hero-actions">
+          {activeRecords.length > 0 ? (
+            <Link className="btn gold sm" to="/pelerin/badge">Voir mon badge</Link>
+          ) : activeCampaign ? (
+            <Link className="btn gold sm" to="/pelerin/inscription">S’inscrire au pèlerinage</Link>
+          ) : null}
+          <Link className="btn ghost sm" to="/pelerin/dashboard">Mon suivi</Link>
+        </div>
       </section>
+
+      <div className="react-profile-grid">
+        {/* Formulaire principal */}
+        <section className="react-card react-profile-form-card">
+          <div className="react-profile-card-head">
+            <div>
+              <h2>Informations personnelles</h2>
+              <p className="mu">Tenez vos coordonnées à jour pour faciliter le suivi et l’édition de votre badge.</p>
+            </div>
+            {hasChanges && (
+              <span className="react-profile-dirty">Modifications non enregistrées</span>
+            )}
+          </div>
+
+          {notice && (
+            <div className={`react-notice ${notice.kind}`} role="status">
+              {notice.text}
+            </div>
+          )}
+
+          <form className="react-form" onSubmit={(e) => void submit(e)} noValidate>
+            <div className="react-profile-email-row">
+              <label>
+                Adresse e-mail
+                <input disabled value={user?.email || ""} />
+              </label>
+              <span className="react-profile-lock">Protégée</span>
+            </div>
+
+            <div className="react-form-row">
+              <label>
+                Prénom *
+                <input
+                  required
+                  value={prenom}
+                  placeholder="Ex : Marie"
+                  aria-invalid={Boolean(fieldErrors.prenom)}
+                  aria-describedby={fieldErrors.prenom ? "profile-prenom-error" : undefined}
+                  onChange={(e) => {
+                    setPrenom(e.target.value);
+                    setFieldErrors((c) => ({ ...c, prenom: "" }));
+                  }}
+                />
+              </label>
+              <label>
+                Nom *
+                <input
+                  required
+                  value={nom}
+                  placeholder="Ex : Diatta"
+                  aria-invalid={Boolean(fieldErrors.nom)}
+                  aria-describedby={fieldErrors.nom ? "profile-nom-error" : undefined}
+                  onChange={(e) => {
+                    setNom(e.target.value);
+                    setFieldErrors((c) => ({ ...c, nom: "" }));
+                  }}
+                />
+              </label>
+            </div>
+            {fieldErrors.prenom && (
+              <p id="profile-prenom-error" className="react-field-error" role="alert">{fieldErrors.prenom}</p>
+            )}
+            {fieldErrors.nom && (
+              <p id="profile-nom-error" className="react-field-error" role="alert">{fieldErrors.nom}</p>
+            )}
+
+            <label>
+              Téléphone *
+              <input
+                required
+                type="tel"
+                value={phone}
+                aria-invalid={Boolean(fieldErrors.phone)}
+                aria-describedby={fieldErrors.phone ? "profile-phone-error" : "profile-phone-hint"}
+                onChange={(e) => {
+                  setPhone(e.target.value);
+                  setFieldErrors((c) => ({ ...c, phone: "" }));
+                }}
+                placeholder="77 123 45 67"
+              />
+            </label>
+            {fieldErrors.phone ? (
+              <p id="profile-phone-error" className="react-field-error" role="alert">{fieldErrors.phone}</p>
+            ) : (
+              <p id="profile-phone-hint" className="react-field-hint">
+                Format sénégalais (ex. 77 123 45 67), utilisé pour vous contacter si nécessaire.
+              </p>
+            )}
+
+            <div className="react-profile-actions">
+              <button className="btn" disabled={busy || !hasChanges}>
+                {busy ? "Enregistrement…" : "Enregistrer les modifications"}
+              </button>
+              {hasChanges && (
+                <button className="btn sec" type="button" disabled={busy} onClick={resetForm}>
+                  Annuler
+                </button>
+              )}
+              <Link className="btn sec" to="/">Retour à l’accueil</Link>
+            </div>
+          </form>
+        </section>
+
+        {/* Colonne récapitulatif & raccourcis */}
+        <aside className="react-profile-aside">
+          <section className="react-card">
+            <h2>Résumé de mon compte</h2>
+            <div className="react-profile-stats">
+              <div className="react-profile-stat">
+                <span>Inscriptions actives</span>
+                <b>{activeRecords.length}</b>
+              </div>
+              <div className="react-profile-stat">
+                <span>Statut du dossier</span>
+                <strong>{latestRecord ? canonicalPilgrimStatus(latestRecord.statut) : "Aucun dossier"}</strong>
+              </div>
+              <div className="react-profile-stat">
+                <span>Paroisse &amp; CEB</span>
+                <strong>
+                  {latestRecord
+                    ? `${latestParish?.locality || "—"} · ${latestRecord.ceb || "—"}`
+                    : "Non renseigné"}
+                </strong>
+              </div>
+              <div className="react-profile-stat">
+                <span>Moyen de transport</span>
+                <strong>
+                  {latestRecord
+                    ? latestRecord.transport === "bateau" ? "Bateau" : "Bus"
+                    : "—"}
+                </strong>
+              </div>
+            </div>
+          </section>
+
+          <section className="react-card">
+            <h2>Accès rapides</h2>
+            <div className="react-profile-links">
+              <Link to="/pelerin/dashboard">
+                <span>Mon suivi</span>
+                <small>État des dossiers et paiements</small>
+              </Link>
+              <Link to="/pelerin/badge">
+                <span>Mon badge</span>
+                <small>Aperçu et téléchargement PDF</small>
+              </Link>
+              <Link to="/pelerin/inscription">
+                <span>S’inscrire</span>
+                <small>{activeCampaign ? activeCampaign.title : "Campagne à venir"}</small>
+              </Link>
+              <Link to="/aide">
+                <span>Aide</span>
+                <small>Questions fréquentes et contacts</small>
+              </Link>
+            </div>
+          </section>
+
+          <section className="react-card react-profile-security">
+            <h2>Sécurité &amp; confidentialité</h2>
+            <p className="mu">
+              Votre adresse e-mail et votre rôle de pèlerin sont protégés pour garantir la sécurité de votre compte. Vos données personnelles ne sont accessibles qu’aux responsables autorisés de votre CEB et de l’administration diocésaine.
+            </p>
+          </section>
+        </aside>
+      </div>
     </div>
   );
 }
@@ -1477,7 +1701,7 @@ export function PelerinBadgePage() {
                   <div className="react-badge-pelerin-preview">
                     <PilgrimBadge record={record} campaign={campaign} />
                   </div>
-                  <div style={{ display: "grid", gap: "0.75rem", flex: "1 1 280px" }}>
+                  <div style={{ display: "grid", gap: "0.75rem", flex: "1 1 220px", minWidth: 0 }}>
                     <div>
                       <span className="react-badge">{canonicalPilgrimStatus(record.statut)}</span>
                       <h2 style={{ margin: "0.5rem 0 0.25rem" }}>{record.prenom} {record.nom}</h2>

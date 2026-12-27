@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import {
   BrowserRouter,
   Link,
@@ -58,16 +58,52 @@ function AppLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [error, setError] = useState("");
   const isAdminSpace = location.pathname.startsWith("/admin") && (user?.role === "admin" || user?.role === "paroisse");
   const isResponsableSpace = location.pathname.startsWith("/responsable") && user?.role === "responsable_ceb" && user.status === "active";
   const isManagement = isAdminSpace || isResponsableSpace;
+
+  useEffect(() => {
+    setMenuOpen(false);
+    setSidebarOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!menuOpen && !sidebarOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMenuOpen(false);
+        setSidebarOpen(false);
+      }
+    };
+    const onResize = () => {
+      if (window.innerWidth > 860) setSidebarOpen(false);
+      if (window.innerWidth > 960) setMenuOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", onResize);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [menuOpen, sidebarOpen]);
+
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [sidebarOpen]);
 
   async function logOut() {
     setError("");
     try {
       await signOut();
       setMenuOpen(false);
+      setSidebarOpen(false);
       navigate("/");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "La déconnexion a échoué.");
@@ -170,8 +206,26 @@ function AppLayout() {
           </Link>
           <div><span className="react-eyebrow">PLATEFORME DES PÈLERINAGES</span><b>Pèlerinages Digital</b></div>
         </div>
-        {!isManagement && <>
-          <button className="react-menu-toggle" aria-label="Ouvrir le menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}>☰</button>
+        {isManagement ? (
+          <button
+            type="button"
+            className="react-menu-toggle"
+            aria-label={sidebarOpen ? "Fermer le menu de l’espace" : "Ouvrir le menu de l’espace"}
+            aria-expanded={sidebarOpen}
+            onClick={() => setSidebarOpen((open) => !open)}
+          >
+            {sidebarOpen ? "✕" : "☰"}
+          </button>
+        ) : <>
+          <button
+            type="button"
+            className="react-menu-toggle"
+            aria-label={menuOpen ? "Fermer le menu" : "Ouvrir le menu"}
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((open) => !open)}
+          >
+            {menuOpen ? "✕" : "☰"}
+          </button>
           <nav className={menuOpen ? "react-nav open" : "react-nav"} aria-label="Navigation principale">
             <Link className={location.pathname === "/" ? "active" : ""} to="/" onClick={() => setMenuOpen(false)}>Accueil</Link>
             <Link className={location.pathname === "/pelerinages" ? "active" : ""} to="/pelerinages" onClick={() => setMenuOpen(false)}>Pèlerinages</Link>
@@ -217,27 +271,46 @@ function AppLayout() {
       {publicConfigMessage && <div className="react-global-warning" role="status">{publicConfigMessage}</div>}
       {isManagement ? (
         <div className="react-management-layout">
-          <aside className="react-management-sidebar">
-            <span className="react-management-label">
-              {user?.role === "admin"
-                ? "ESPACE ADMINISTRATEUR"
-                : user?.role === "responsable_ceb"
-                  ? "ESPACE RESPONSABLE DE CEB"
-                  : user?.role === "pelerin"
-                    ? "ESPACE PÈLERIN"
-                    : "ESPACE PAROISSIAL"}
-            </span>
+          {sidebarOpen && (
+            <button
+              type="button"
+              className="react-sidebar-backdrop"
+              aria-label="Fermer le menu"
+              onClick={() => setSidebarOpen(false)}
+            />
+          )}
+          <aside className={sidebarOpen ? "react-management-sidebar open" : "react-management-sidebar"}>
+            <div className="react-management-head">
+              <span className="react-management-label">
+                {user?.role === "admin"
+                  ? "ESPACE ADMINISTRATEUR"
+                  : user?.role === "responsable_ceb"
+                    ? "ESPACE RESPONSABLE DE CEB"
+                    : user?.role === "pelerin"
+                      ? "ESPACE PÈLERIN"
+                      : "ESPACE PAROISSIAL"}
+              </span>
+              <button
+                type="button"
+                className="react-sidebar-close"
+                aria-label="Fermer le menu"
+                onClick={() => setSidebarOpen(false)}
+              >
+                ✕
+              </button>
+            </div>
             <nav aria-label="Navigation de l’espace">
               {managementLinks.map(([href, label]) => (
                 <Link
                   key={href}
                   className={location.pathname === href ? "active" : ""}
                   to={href}
+                  onClick={() => setSidebarOpen(false)}
                 >{label}</Link>
               ))}
             </nav>
             <div className="react-management-footer">
-              {user?.role === "pelerin" && <Link className="react-management-site-link" to="/">Accueil / Explications du site</Link>}
+              {user?.role === "pelerin" && <Link className="react-management-site-link" to="/" onClick={() => setSidebarOpen(false)}>Accueil / Explications du site</Link>}
               <button type="button" className="react-management-logout" onClick={() => void logOut()}>Déconnexion</button>
             </div>
           </aside>

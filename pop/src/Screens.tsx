@@ -2915,6 +2915,18 @@ export function AdminSettingsPage() {
   );
 }
 
+function paginationItems(current: number, total: number): Array<number | "ellipsis"> {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+  const items: Array<number | "ellipsis"> = [1];
+  const start = Math.max(2, current - 1);
+  const end = Math.min(total - 1, current + 1);
+  if (start > 2) items.push("ellipsis");
+  for (let p = start; p <= end; p += 1) items.push(p);
+  if (end < total - 1) items.push("ellipsis");
+  items.push(total);
+  return items;
+}
+
 export function AdminBadgesPage() {
   const { user, records, campaigns, syncFromSupabase, reloadCampaigns } = useApp();
   const visible = useScopedRecords(records, user);
@@ -2925,12 +2937,29 @@ export function AdminBadgesPage() {
   const [cebFilter, setCebFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("actifs");
   const [q, setQ] = useState("");
+  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
+  const [pageSize, setPageSize] = useState(12);
+  const [page, setPage] = useState(1);
+  const [previewRecord, setPreviewRecord] = useState<PilgrimRecord | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     void syncFromSupabase().catch(() => undefined);
     void reloadCampaigns().catch(() => undefined);
   }, [syncFromSupabase, reloadCampaigns]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [pilgrimage, edition, parishFilter, cebFilter, statusFilter, q, pageSize]);
+
+  useEffect(() => {
+    if (!previewRecord) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setPreviewRecord(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [previewRecord]);
 
   const editions = Array.from(new Set(visible.filter((r) => !pilgrimage || r.pel === pilgrimage).map((r) => r.ed))).sort((a, b) => b - a);
   const cebOptions = Array.from(new Set(visible.map((r) => r.ceb).filter((c): c is string => Boolean(c)))).sort((a, b) => a.localeCompare(b, "fr"));
@@ -2947,16 +2976,29 @@ export function AdminBadgesPage() {
     return true;
   });
 
-  async function downloadAll() {
-    if (!filtered.length) {
-      setNotice({ kind: "info", text: "Aucun badge à générer pour ces filtres." });
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const startIndex = (safePage - 1) * pageSize;
+  const pageRecords = filtered.slice(startIndex, startIndex + pageSize);
+  const rangeStart = filtered.length ? startIndex + 1 : 0;
+  const rangeEnd = Math.min(filtered.length, startIndex + pageRecords.length);
+
+  function goToPage(next: number) {
+    const clamped = Math.max(1, Math.min(totalPages, next));
+    setPage(clamped);
+    document.getElementById("badges-list-top")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  async function downloadBatch(target: PilgrimRecord[], label: string) {
+    if (!target.length) {
+      setNotice({ kind: "info", text: "Aucun badge à générer pour cette sélection." });
       return;
     }
     setBusy(true);
     setNotice(null);
     try {
-      await downloadBadgesBatchPdf(filtered, campaigns, `badges-${edition || "toutes"}-${new Date().toISOString().slice(0, 10)}.pdf`);
-      setNotice({ kind: "ok", text: `${filtered.length} badge(s) généré(s) en PDF (4 badges par page A4).` });
+      await downloadBadgesBatchPdf(target, campaigns, `badges-${label}-${edition || "toutes"}-${new Date().toISOString().slice(0, 10)}.pdf`);
+      setNotice({ kind: "ok", text: `${target.length} badge(s) généré(s) en PDF (4 badges par page A4).` });
     } catch (error) {
       setNotice({ kind: "error", text: error instanceof Error ? `Génération impossible : ${error.message}` : "Génération impossible." });
     } finally {
@@ -2986,16 +3028,21 @@ export function AdminBadgesPage() {
     }
   }
 
+  const previewCampaign = previewRecord
+    ? campaigns.find((c) => c.id === previewRecord.campaignId)
+      || campaigns.find((c) => c.pel === previewRecord.pel && c.edition_year === previewRecord.ed)
+    : undefined;
+
   return (
     <div className="react-page react-content">
       <PageTitle
         eyebrow="BADGES · IMPRESSION & DÉCOUPE"
         title="Badges des pèlerins"
-        detail="Visualisez tous les badges, téléchargez-les ou imprimez-les en planches A4 avec traits de coupe (4 badges 100×120 mm par page) pour les découper en badges physiques."
+        detail="Visualisez les badges par pages ou en liste compacte, puis téléchargez ou imprimez-les en planches A4 avec traits de coupe (4 badges 100×120 mm par page)."
       />
       <Card>
         <NoticeBox notice={notice} />
-        <div className="react-form-row">
+        <div className="react-form-row-4">
           <label>Pèlerinage<select value={pilgrimage} onChange={(e) => { setPilgrimage(e.target.value); setEdition(""); }}><option value="">Tous</option>{Object.values(PILGRIMAGES).map((it) => <option key={it.code} value={it.code}>{it.shortName}</option>)}</select></label>
           <label>Édition<select value={edition} onChange={(e) => setEdition(e.target.value)}><option value="">Toutes</option>{editions.map((y) => <option key={y} value={y}>{y}</option>)}</select></label>
           <label>Paroisse<select value={parishFilter} onChange={(e) => setParishFilter(e.target.value)}><option value="">Toutes les paroisses</option>{PARISHES.map((p) => <option key={p.id} value={p.id}>{p.name} — {p.locality}</option>)}</select></label>
@@ -3006,23 +3053,137 @@ export function AdminBadgesPage() {
           <label>Recherche<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nom, prénom, code, téléphone, CEB" /></label>
         </div>
         <p className="mu">
-          {filtered.length} badge(s) prêt(s) · {Math.ceil(filtered.length / 4)} planche(s) A4 à découper (traits de coupe pointillés, imprimer en taille réelle 100 %).
+          {filtered.length} badge(s) trouvé(s) · {Math.ceil(filtered.length / 4)} planche(s) A4 à découper (traits de coupe pointillés, imprimer en taille réelle 100 %).
         </p>
         <div className="react-actions">
           <button className="btn" disabled={busy || !filtered.length} onClick={() => void printAll()}>
-            {busy ? "Préparation…" : "Imprimer les planches A4 (découpe)"}
+            {busy ? "Préparation…" : `Imprimer tout (${filtered.length})`}
           </button>
-          <button className="btn sec" disabled={busy || !filtered.length} onClick={() => void downloadAll()}>
-            {busy ? "Génération du PDF…" : "Télécharger PDF A4 (traits de coupe)"}
+          <button className="btn sec" disabled={busy || !filtered.length} onClick={() => void downloadBatch(filtered, "tous")}>
+            {busy ? "Génération du PDF…" : `Télécharger PDF A4 (${filtered.length})`}
           </button>
+          {totalPages > 1 && (
+            <button className="btn sec" disabled={busy || !pageRecords.length} onClick={() => void downloadBatch(pageRecords, `page-${safePage}`)}>
+              PDF page {safePage} ({pageRecords.length})
+            </button>
+          )}
         </div>
       </Card>
+
       {filtered.length ? (
-        <div className="react-badge-grid">
-          {filtered.map((record) => <BadgeCard key={record.code} record={record} />)}
-        </div>
+        <>
+          <div id="badges-list-top" className="react-badges-bar">
+            <span className="mu">
+              Affichage <b>{rangeStart}–{rangeEnd}</b> sur <b>{filtered.length}</b> badge(s)
+              {totalPages > 1 && <> · Page <b>{safePage}</b> / {totalPages}</>}
+            </span>
+            <div className="react-badges-bar-controls">
+              <div className="react-chart-seg" role="group" aria-label="Mode d’affichage des badges">
+                <button type="button" className={viewMode === "grid" ? "on" : ""} onClick={() => setViewMode("grid")}>Grille</button>
+                <button type="button" className={viewMode === "list" ? "on" : ""} onClick={() => setViewMode("list")}>Liste</button>
+              </div>
+              <label className="react-badges-perpage">
+                Par page
+                <select value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))}>
+                  <option value={12}>12</option>
+                  <option value={24}>24</option>
+                  <option value={48}>48</option>
+                  <option value={96}>96</option>
+                </select>
+              </label>
+            </div>
+          </div>
+
+          {viewMode === "grid" ? (
+            <div className="react-badge-grid">
+              {pageRecords.map((record) => <BadgeCard key={record.code} record={record} />)}
+            </div>
+          ) : (
+            <Card className="react-badge-list-card">
+              {pageRecords.map((record) => {
+                const campaign = campaigns.find((c) => c.id === record.campaignId)
+                  || campaigns.find((c) => c.pel === record.pel && c.edition_year === record.ed);
+                const isMinor = (() => { const a = calculateAge(record.dob, record.ed); return a !== null && a < 18; })();
+                const parish = PARISHES.find((p) => p.id === record.par);
+                const initials = `${record.prenom?.[0] || ""}${record.nom?.[0] || ""}`.toUpperCase() || "P";
+                return (
+                  <div className="react-badge-list-row" key={record.code}>
+                    {record.photo ? (
+                      <img className="react-badge-thumb" src={record.photo} alt="" />
+                    ) : (
+                      <div className="react-badge-thumb-fallback" aria-hidden="true">{initials}</div>
+                    )}
+                    <div className="react-badge-list-info">
+                      <b>{record.prenom} {record.nom}</b>
+                      <p className="mu">
+                        {record.code} · {PILGRIMAGES[record.pel]?.shortName} {record.ed} · {parish?.locality || "—"}{record.ceb ? ` · ${record.ceb}` : ""}
+                      </p>
+                    </div>
+                    <StatusBadge status={record.statut} />
+                    <div className="react-row-actions">
+                      <button className="btn sm sec" type="button" onClick={() => setPreviewRecord(record)}>Aperçu</button>
+                      <button className="btn sm" type="button" onClick={() => void downloadSingleBadgePdf(record, campaign)}>PDF</button>
+                      {isMinor && (
+                        <button className="btn sm sec" type="button" onClick={() => void downloadParentalAuthorizationPdf(record)}>
+                          Autorisation
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </Card>
+          )}
+
+          {totalPages > 1 && (
+            <nav className="react-pagination" aria-label="Pagination des badges">
+              <button type="button" disabled={safePage <= 1} aria-label="Première page" onClick={() => goToPage(1)}>«</button>
+              <button type="button" disabled={safePage <= 1} onClick={() => goToPage(safePage - 1)}>‹ Préc.</button>
+              {paginationItems(safePage, totalPages).map((item, idx) =>
+                item === "ellipsis" ? (
+                  <span key={`e-${idx}`} className="react-pagination-ellipsis">…</span>
+                ) : (
+                  <button
+                    key={item}
+                    type="button"
+                    className={item === safePage ? "active" : ""}
+                    aria-current={item === safePage ? "page" : undefined}
+                    onClick={() => goToPage(item)}
+                  >
+                    {item}
+                  </button>
+                ),
+              )}
+              <button type="button" disabled={safePage >= totalPages} onClick={() => goToPage(safePage + 1)}>Suiv. ›</button>
+              <button type="button" disabled={safePage >= totalPages} aria-label="Dernière page" onClick={() => goToPage(totalPages)}>»</button>
+            </nav>
+          )}
+        </>
       ) : (
         <Card><p className="mu">Aucun pèlerin pour ces filtres.</p></Card>
+      )}
+
+      {previewRecord && (
+        <div className="react-modal-backdrop" role="dialog" aria-modal="true" aria-label="Aperçu du badge" onClick={() => setPreviewRecord(null)}>
+          <div className="react-modal react-badge-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="react-badge-modal-head">
+              <div>
+                <h2>{previewRecord.prenom} {previewRecord.nom}</h2>
+                <p className="mu">{previewRecord.code}</p>
+              </div>
+              <StatusBadge status={previewRecord.statut} />
+            </div>
+            <PilgrimBadge record={previewRecord} campaign={previewCampaign} />
+            <div className="react-actions" style={{ justifyContent: "center", marginTop: 4 }}>
+              <button className="btn sm" type="button" onClick={() => void downloadSingleBadgePdf(previewRecord, previewCampaign)}>
+                Télécharger PDF
+              </button>
+              <button className="btn sm sec" type="button" onClick={() => setPreviewRecord(null)}>
+                Fermer
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
@@ -3241,24 +3402,26 @@ export function AdminAnalyticsPage() {
   return (
     <div className="react-page react-content">
       <PageTitle eyebrow="VUE D'ENSEMBLE" title="Statistiques" detail="L'essentiel des inscriptions en un coup d'oeil (barres, courbe, camembert, carte 3D)." />
-      <div className="react-stats">
+      <div className="react-stat-grid">
         <Stat value={scoped.length} label="Dossiers" />
         <Stat value={statusCounts[1][1]} label="Validés" />
         <Stat value={statusCounts[0][1]} label="En attente" />
         <Stat value={statusCounts[2][1]} label="Annulés" />
       </div>
-      <div className="react-grid">
+      <div className="react-grid-2">
         <Card>
           <h2>Par pèlerinage (barres verticales)</h2>
           <p className="mu">Axe vertical : nombre d’inscrits · Axe horizontal : pèlerinage</p>
-          <div style={{display:"flex",alignItems:"flex-end",gap:12,height:180,padding:"8px 0"}}>
-            {pilgrimageCounts.map(([label, count]) => (
-              <div key={label} style={{flex:1,textAlign:"center"}}>
-                <div style={{fontSize:12,fontWeight:700}}>{count}</div>
-                <div style={{height:`${Math.max(4,(count/maxCount(pilgrimageCounts))*130)}px`,background:"#2b6cb0",borderRadius:"6px 6px 0 0",margin:"4px 8px 0"}} />
-                <div style={{fontSize:11,marginTop:6}}>{label}</div>
-              </div>
-            ))}
+          <div className="react-analytics-scroll">
+            <div className="react-analytics-bars">
+              {pilgrimageCounts.map(([label, count]) => (
+                <div key={label} className="react-analytics-bar-col">
+                  <div style={{fontSize:12,fontWeight:700}}>{count}</div>
+                  <div style={{height:`${Math.max(4,(count/maxCount(pilgrimageCounts))*130)}px`,background:"#2b6cb0",borderRadius:"6px 6px 0 0",margin:"4px 6px 0"}} />
+                  <div style={{fontSize:11,marginTop:6}}>{label}</div>
+                </div>
+              ))}
+            </div>
           </div>
         </Card>
         <Card>
@@ -3286,7 +3449,7 @@ export function AdminAnalyticsPage() {
       <Card>
         <h2>Inscriptions (14 jours) — courbe</h2>
         <p className="mu">Axe vertical : inscriptions · Axe horizontal : jours</p>
-        <svg viewBox="0 0 560 180" width="100%" height="180" role="img" aria-label="Courbe des inscriptions sur 14 jours">
+        <svg viewBox="0 0 560 180" className="react-analytics-line" role="img" aria-label="Courbe des inscriptions sur 14 jours">
           <line x1="30" y1="10" x2="30" y2="150" stroke="#cbd5e1" />
           <line x1="30" y1="150" x2="540" y2="150" stroke="#cbd5e1" />
           {[0, Math.ceil(maxDay/2), maxDay].map((tick, i) => <text key={i} x="4" y={150 - (tick/maxDay)*120 + 4} fontSize="10" fill="#64748b">{tick}</text>)}
@@ -3315,19 +3478,21 @@ export function AdminAnalyticsPage() {
       <Card>
         <h2>Carte 3D des paroisses</h2>
         <p className="mu">Hauteur des colonnes = nombre d'inscrits (vue 3D simplifiée).</p>
-        <div style={{perspective:"700px", padding:"10px 0"}}>
-          <div style={{display:"flex",alignItems:"flex-end",gap:10,transform:"rotateX(18deg) rotateY(-10deg)",transformStyle:"preserve-3d",minHeight:180}}>
-            {parishCounts.slice(0,6).map(([label, count], i) => {
-              const h = 20 + (count / Math.max(1, parishCounts[0][1])) * 120;
-              const colors = ["#2b6cb0","#1f6f4a","#d4a017","#7c3aed","#dc6b2f","#0f766e"];
-              return (
-                <div key={label} style={{flex:1,textAlign:"center"}}>
-                  <div style={{fontSize:12,fontWeight:700}}>{count}</div>
-                  <div style={{height:h,background:`linear-gradient(180deg, ${colors[i%colors.length]}dd, ${colors[i%colors.length]})`,borderRadius:"4px 4px 0 0",boxShadow:"8px 8px 0 rgba(0,0,0,0.12)",margin:"4px 4px 0"}} />
-                  <div style={{fontSize:10,marginTop:8,lineHeight:1.2}}>{label.split(" ").slice(0,2).join(" ")}</div>
-                </div>
-              );
-            })}
+        <div className="react-analytics-scroll">
+          <div className="react-analytics-3d">
+            <div className="react-analytics-3d-inner">
+              {parishCounts.slice(0,6).map(([label, count], i) => {
+                const h = 20 + (count / Math.max(1, parishCounts[0][1])) * 120;
+                const colors = ["#2b6cb0","#1f6f4a","#d4a017","#7c3aed","#dc6b2f","#0f766e"];
+                return (
+                  <div key={label} style={{flex:"1 0 52px",textAlign:"center"}}>
+                    <div style={{fontSize:12,fontWeight:700}}>{count}</div>
+                    <div style={{height:h,background:`linear-gradient(180deg, ${colors[i%colors.length]}dd, ${colors[i%colors.length]})`,borderRadius:"4px 4px 0 0",boxShadow:"8px 8px 0 rgba(0,0,0,0.12)",margin:"4px 4px 0"}} />
+                    <div style={{fontSize:10,marginTop:8,lineHeight:1.2}}>{label.split(" ").slice(0,2).join(" ")}</div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
         {!parishCounts.length && <p className="mu">Aucune donnée à cartographier.</p>}

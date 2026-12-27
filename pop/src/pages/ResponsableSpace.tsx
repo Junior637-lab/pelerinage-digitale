@@ -302,7 +302,7 @@ export function ResponsablePilgrimsPage() {
         <div className="react-list" style={{ marginTop: "1rem" }}>
           {filtered.map((r) => (
             <div className="react-admin-row" key={r.code} style={{ flexWrap: "wrap", gap: "0.75rem" }}>
-              <div>
+              <div style={{ flex: "1 1 220px", minWidth: 0 }}>
                 <b>{r.prenom} {r.nom}</b> <span className="mu">({r.code})</span>
                 <p className="mu">Tél : {formatPhone(r.tel)} · {r.transport} · Inscrit le {new Date(r.at).toLocaleDateString("fr-FR")}</p>
                 <p className="mu">
@@ -310,7 +310,7 @@ export function ResponsablePilgrimsPage() {
                   {r.dpay && <b>{r.dpay.status === "ok" ? "Reçu/Confirmé" : r.dpay.status === "rej" ? "Rejeté" : "En attente de confirmation"}</b>}
                 </p>
               </div>
-              <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
+              <div className="react-row-actions">
                 <span className="react-badge">{canonicalPilgrimStatus(r.statut)}</span>
                 <button className="btn sm sec" type="button" onClick={() => setSelected(r)}>Détails & Validation</button>
                 <button className="btn sm sec" type="button" onClick={() => {
@@ -374,7 +374,7 @@ export function ResponsablePilgrimsPage() {
         <section className="react-card">
           <h2>Modifier les informations autorisées — {editing.code}</h2>
           <form className="react-form" onSubmit={(e) => void saveEdit(e)}>
-            <div className="react-form-row">
+            <div className="react-form-row-3">
               <label>Prénom<input required value={editFields.prenom} onChange={(e) => setEditFields({ ...editFields, prenom: e.target.value })} /></label>
               <label>Nom<input required value={editFields.nom} onChange={(e) => setEditFields({ ...editFields, nom: e.target.value })} /></label>
               <label>Téléphone<input required value={editFields.tel} onChange={(e) => setEditFields({ ...editFields, tel: e.target.value })} /></label>
@@ -388,7 +388,7 @@ export function ResponsablePilgrimsPage() {
               </label>
               <label>Groupe<input value={editFields.groupe} onChange={(e) => setEditFields({ ...editFields, groupe: e.target.value })} /></label>
             </div>
-            <div style={{ display: "flex", gap: "0.5rem" }}>
+            <div className="react-row-actions">
               <button className="btn" disabled={busy}>Enregistrer</button>
               <button className="btn sec" type="button" onClick={() => setEditing(null)}>Annuler</button>
             </div>

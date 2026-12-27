@@ -72,7 +72,7 @@ export function AdminDashboardPage() {
       </div>
 
       {stats.pendingPaymentsCount > 0 && (
-        <div className="react-card" style={{ borderLeft: "4px solid var(--gold)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem", flexWrap: "wrap" }}>
+        <div className="react-card react-alert-banner">
           <div>
             <b>{stats.pendingPaymentsCount} paiement(s) Wave / Orange Money en attente de validation</b>
             <p className="mu" style={{ margin: "4px 0 0" }}>
@@ -225,7 +225,7 @@ export function AdminCampaignsPage() {
       <section className="react-card">
         <h2>Nouvelle campagne de pèlerinage</h2>
         <form className="react-form" onSubmit={(e) => void createCampaign(e)}>
-          <div className="react-form-row">
+          <div className="react-form-row-3">
             <label>Pèlerinage
               <select value={pel} onChange={(e) => setPel(e.target.value as PilgrimageKey)}>
                 {Object.values(PILGRIMAGES).map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}
@@ -247,7 +247,7 @@ export function AdminCampaignsPage() {
             <label>Ouverture inscriptions<input type="datetime-local" value={regStart} onChange={(e) => setRegStart(e.target.value)} /></label>
             <label>Clôture inscriptions<input type="datetime-local" value={regEnd} onChange={(e) => setRegEnd(e.target.value)} /></label>
           </div>
-          <div className="react-form-row">
+          <div className="react-form-row-4">
             <label>Tarif Badge (FCFA)<input type="number" min="0" value={tarBadge} onChange={(e) => setTarBadge(e.target.value)} /></label>
             <label>Tarif Transport (FCFA)<input type="number" min="0" value={tarTransport} onChange={(e) => setTarTransport(e.target.value)} /></label>
             <label>Hébergement (FCFA)<input type="number" min="0" value={tarHeb} onChange={(e) => setTarHeb(e.target.value)} /></label>
@@ -264,11 +264,11 @@ export function AdminCampaignsPage() {
             const total = c.tar_badge + c.tar_transport + c.tar_hebergement + c.tar_repas;
             return (
               <div className="react-admin-row" key={c.id} style={{ flexWrap: "wrap", gap: "0.75rem" }}>
-                <div>
+                <div style={{ flex: "1 1 220px", minWidth: 0 }}>
                   <b>{c.title}</b> <span className="mu">({PILGRIMAGES[c.pel]?.shortName} {c.edition_year})</span>
                   <p className="mu">Participation : {formatMoney(total)} · {c.important_dates || "Dates non précisées"}</p>
                 </div>
-                <div style={{ display: "flex", gap: "0.4rem", alignItems: "center", flexWrap: "wrap" }}>
+                <div className="react-row-actions">
                   <span className="react-badge">{c.status.toUpperCase()}</span>
                   {c.status !== "ouvert" && c.status !== "termine" && (
                     <button className="btn sm" disabled={busy} onClick={() => void changeStatus(c, "ouvert")}>Ouvrir</button>
@@ -403,7 +403,7 @@ export function AdminResponsablesPage() {
             const statusLabel = req.status === "pending" ? "En attente de vérification" : req.status === "approved" ? "Approuvée" : "Rejetée";
             return (
               <div className="react-admin-row" key={req.id} style={{ flexWrap: "wrap", gap: "1rem", alignItems: "flex-start" }}>
-                <div style={{ flex: "1 1 320px" }}>
+                <div style={{ flex: "1 1 220px", minWidth: 0 }}>
                   <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap", marginBottom: "0.35rem" }}>
                     <b>{prof?.display_name || [prof?.prenom, prof?.nom].filter(Boolean).join(" ") || prof?.email || req.user_id}</b>
                     <span className="react-badge">{statusLabel}</span>
@@ -416,8 +416,9 @@ export function AdminResponsablesPage() {
                   )}
                 </div>
                 {req.status === "pending" && (
-                  <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
+                  <div className="react-row-actions" style={{ flex: "1 1 260px", maxWidth: "100%" }}>
                     <select
+                      className="react-resp-select"
                       value={cebChoiceByReq[req.id] ?? String(req.requested_ceb_id || "")}
                       onChange={(e) => setCebChoiceByReq({ ...cebChoiceByReq, [req.id]: e.target.value })}
                     >
@@ -599,11 +600,11 @@ export function AdminCebsPage() {
             const parishName = PARISHES.find((p) => p.id === c.parish_id)?.name || `Paroisse #${c.parish_id}`;
             return (
               <div className="react-admin-row" key={c.id} style={{ flexWrap: "wrap", gap: "0.5rem" }}>
-                <div>
+                <div style={{ flex: "1 1 200px", minWidth: 0 }}>
                   <b>{c.nom}</b> <span className="mu">· {parishName}</span>
                   <p className="mu">{count} pèlerin(s) inscrit(s) · {c.is_active ? "Active" : "Désactivée"}</p>
                 </div>
-                <div style={{ display: "flex", gap: "0.4rem" }}>
+                <div className="react-row-actions">
                   <button className="btn sm sec" disabled={busy} onClick={() => void renameCeb(c)}>Renommer</button>
                   <button className="btn sm sec" disabled={busy} onClick={() => void toggleCeb(c)}>
                     {c.is_active ? "Désactiver" : "Activer"}
@@ -914,7 +915,7 @@ export function AdminGlobalPilgrimsPage() {
       {notice && <div className={`react-notice ${notice.kind}`} role="status">{notice.text}</div>}
 
       <section className="react-card">
-        <div className="react-form-row">
+        <div className="react-form-row-3">
           <label>Rechercher<input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Nom, prénom, code, tél, réf. Wave/OM…" /></label>
           <label>CEB
             <select value={cebFilter} onChange={(e) => setCebFilter(e.target.value)}>
@@ -930,11 +931,11 @@ export function AdminGlobalPilgrimsPage() {
           </label>
         </div>
 
-        <div style={{ display: "flex", gap: "0.5rem", marginTop: "1rem", flexWrap: "wrap", alignItems: "center" }}>
+        <div className="react-toolbar">
           <button className="btn sm" type="button" onClick={() => void exportPilgrimsExcel(filtered, "export-global-pelerins", "Global")}>Export Excel (.xlsx)</button>
           <button className="btn sm sec" type="button" onClick={() => void exportPilgrimsPdf(filtered, "Liste globale des pèlerins — Popenguine", "export-global-pelerins")}>Export PDF</button>
           <button className="btn sm sec" type="button" onClick={() => exportPilgrimsCsv(filtered, "export-global-pelerins")}>Export CSV</button>
-          <span className="mu" style={{ marginLeft: "auto" }}>{filtered.length} dossier(s) au total</span>
+          <span className="mu react-toolbar-count">{filtered.length} dossier(s) au total</span>
         </div>
       </section>
 
@@ -946,7 +947,7 @@ export function AdminGlobalPilgrimsPage() {
           <div className="react-list">
             {pendingPayments.map((r) => (
               <div className="react-admin-row" key={r.code} style={{ flexWrap: "wrap", gap: "0.75rem" }}>
-                <div style={{ flex: "1 1 300px" }}>
+                <div style={{ flex: "1 1 220px", minWidth: 0 }}>
                   <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
                     <b>{r.prenom} {r.nom}</b>
                     <span className="mu">({r.code})</span>
@@ -1002,7 +1003,7 @@ export function AdminGlobalPilgrimsPage() {
               const paid = paidByCode.get(r.code) || 0;
               return (
                 <div className="react-admin-row" key={r.code} style={{ flexWrap: "wrap", gap: "0.75rem" }}>
-                  <div style={{ flex: "1 1 300px" }}>
+                  <div style={{ flex: "1 1 220px", minWidth: 0 }}>
                     <b>{r.prenom} {r.nom}</b> <span className="mu">({r.code})</span>
                     <p className="mu">
                       CEB : {r.ceb || "—"} · Tél : {formatPhone(r.tel)} ·{" "}
@@ -1043,7 +1044,7 @@ export function AdminGlobalPilgrimsPage() {
               const rejectionReason = r.dpay?.status === "rej" ? r.dpay.reason : r.motif;
               return (
                 <div className="react-admin-row" key={r.code} style={{ flexWrap: "wrap", gap: "0.75rem" }}>
-                  <div style={{ flex: "1 1 300px" }}>
+                  <div style={{ flex: "1 1 220px", minWidth: 0 }}>
                     <b>{r.prenom} {r.nom}</b> <span className="mu">({r.code})</span>
                     <p className="mu">
                       CEB : {r.ceb || "—"} · Tél : {formatPhone(r.tel)} · Paiement : {paymentModeLabel(r.dpay?.mode || r.paiement)} ({paymentStatusLabel(r.dpay?.status)})
