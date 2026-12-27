@@ -2145,3 +2145,116 @@ main.react-main {
     grid-template-columns: 1fr;
   }
 }
+
+/* Page Découvrir : sélection des pèlerinages et frise historique */
+.react-history-selector {
+  margin: 14px 0;
+}
+.react-history-tab {
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: var(--tx);
+  background: var(--card);
+  border: 1.5px solid var(--bd);
+  border-top: 4px solid var(--pel-accent, var(--pr));
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease, background 0.14s ease;
+}
+.react-history-tab:hover {
+  transform: translateY(-2px);
+  border-color: var(--pel-accent, var(--pr));
+  box-shadow: 0 8px 22px rgba(15, 31, 58, 0.1);
+}
+.react-history-tab.active {
+  border-color: var(--pel-accent, var(--pr));
+  background: color-mix(in srgb, var(--pel-accent, var(--pr)) 10%, var(--card));
+  box-shadow: 0 8px 24px rgba(15, 31, 58, 0.12);
+}
+.react-history-tab:focus-visible {
+  outline: 2px solid var(--pel-accent, var(--pr));
+  outline-offset: 2px;
+}
+.react-history-tab-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.react-history-tab-icon {
+  font-size: 22px;
+  line-height: 1;
+}
+.react-history-tab h3 {
+  margin: 4px 0 0;
+  color: var(--tx);
+}
+.react-history-tab p {
+  margin: 0;
+}
+.react-history-detail-inner {
+  display: grid;
+  gap: 14px;
+}
+.react-history-detail-head h2 {
+  margin: 4px 0 6px;
+}
+.react-history-detail-head p {
+  margin: 0;
+}
+.react-history-practical {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.react-history-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--pel-accent, var(--pr)) 12%, var(--card));
+  border: 1px solid color-mix(in srgb, var(--pel-accent, var(--pr)) 32%, var(--bd));
+  color: var(--tx);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.react-timeline {
+  display: grid;
+  gap: 4px;
+  margin-top: 4px;
+}
+.react-tl {
+  border-left: 3px solid var(--pel-accent, var(--pr));
+  margin: 6px 0 6px 6px;
+  padding-left: 16px;
+}
+.react-tl-yr {
+  display: inline-block;
+  background: var(--pel-accent, var(--pr));
+  color: #fff;
+  border-radius: 999px;
+  padding: 2px 11px;
+  font-size: 12px;
+  font-weight: 750;
+  margin-bottom: 5px;
+}
+.react-tl h3 {
+  margin: 0 0 4px;
+  color: var(--tx);
+  font-size: 16px;
+}
+.react-tl p {
+  margin: 2px 0 10px;
+  line-height: 1.58;
+}
+.react-history-note {
+  margin: 4px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--bd);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.react-history-detail .react-actions {
+  margin: 4px 0 0;
+}
+

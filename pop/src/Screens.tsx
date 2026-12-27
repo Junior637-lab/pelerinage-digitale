@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
 import type { ReactNode } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   calculateAge,
   formatMoney,
@@ -1406,12 +1406,308 @@ export function ProfilePage() {
   );
 }
 
+type HistoryTimelineEntry = {
+  year: string;
+  heading: string;
+  paragraphs: string[];
+};
+
+type PilgrimageHistoryContent = {
+  accent: string;
+  title: string;
+  subtitle: string;
+  summary: string;
+  practical: string[];
+  timeline: HistoryTimelineEntry[];
+  note: string;
+};
+
+const PILGRIMAGE_HISTORY: Record<PilgrimageKey, PilgrimageHistoryContent> = {
+  POPENGUINE: {
+    accent: "#1d4f9f",
+    title: "Histoire du pèlerinage marial de Popenguine",
+    subtitle: "Plus d’un siècle de marche, de prière et de rassemblement autour de Notre-Dame de la Délivrande de Popenguine.",
+    summary: "Grand rendez-vous marial national organisé chaque année autour de la Pentecôte.",
+    practical: [
+      "Transport : au choix (bus ou bateau)",
+      "Autorisation parentale : obligatoire pour les moins de 18 ans",
+      "Pièce d’identité : obligatoire pour le transport en bateau",
+    ],
+    timeline: [
+      {
+        year: "29 décembre 1887",
+        heading: "L’idée d’un sanctuaire",
+        paragraphs: [
+          "Mgr Mathurin Picarda, vicaire apostolique de la Sénégambie, imagine d’offrir aux catholiques du Sénégal un lieu de pèlerinage comparable à ceux des grands sanctuaires du monde. Il s’inspire de Notre-Dame de la Délivrande, en Normandie (diocèse de Bayeux), et retient Popenguine. La même année, une case de santé bâtie par le missionnaire alsacien Strub marque la première présence chrétienne dans le village.",
+        ],
+      },
+      {
+        year: "22 mai 1888",
+        heading: "La première édition",
+        paragraphs: [
+          "Le mardi de la Pentecôte, le sanctuaire est inauguré et le pèlerinage naît. Ce jour-là, Mgr Picarda baptise les 38 premiers chrétiens du lieu, parmi lesquels les parents du futur cardinal Hyacinthe Thiandoum. Les pèlerins du sud et du nord arrivent par la mer, en une caravane d’une dizaine de bateaux. Notre-Dame de la Délivrande devient Notre-Dame de Popenguine.",
+        ],
+      },
+      {
+        year: "Fin XIXᵉ – début XXᵉ siècle",
+        heading: "Une organisation qui se structure",
+        paragraphs: [
+          "Le clergé organise peu à peu la marche et l’encadrement des fidèles : à partir de 1895, le pèlerinage se dote d’une organisation plus structurée, et des groupes paroissiaux rejoignent régulièrement le sanctuaire. En 1907, par exemple, un groupe de 45 pèlerins de Thiès fait le trajet de nuit pour arriver à Popenguine au petit matin.",
+        ],
+      },
+      {
+        year: "1981",
+        heading: "La marche des pèlerins",
+        paragraphs: [
+          "La démarche de la marche à pied est lancée à grande échelle par le colonel Pierre Faye. Elle était partie de seulement 52 marcheurs sur les traces du fondateur. Aujourd’hui, de très nombreux jeunes rejoignent Popenguine en marchant, comme démarche de foi.",
+        ],
+      },
+      {
+        year: "2008",
+        heading: "Popenguine devient commune",
+        paragraphs: [
+          "Le village, situé dans le département de Mbour, est érigé en commune. Il est connu dans tout le pays pour sa Vierge noire et pour son pèlerinage, qui a lieu chaque année autour du lundi de Pentecôte.",
+        ],
+      },
+      {
+        year: "Aujourd’hui",
+        heading: "Un rendez-vous d’espérance et de fraternité",
+        paragraphs: [
+          "Chaque année, des dizaines, voire des centaines de milliers de fidèles venus de tous les diocèses du Sénégal et de la sous-région (Gambie, Mali, Mauritanie) convergent vers le sanctuaire. Chrétiens comme musulmans y viennent, ce qui en fait un symbole fort du vivre-ensemble.",
+        ],
+      },
+      {
+        year: "2025 et 2026",
+        heading: "Éditions récentes",
+        paragraphs: [
+          "137e édition (7 au 9 juin 2025) : thème « Marie, Mère de l’Espérance, marche avec nous ».",
+          "138e édition (23 au 25 mai 2026) : le diocèse de Ziguinchor est le diocèse à l’honneur ; l’Église invite les fidèles à prier pour la paix au Sénégal et dans la sous-région.",
+        ],
+      },
+    ],
+    note: "Numérotation retenue dans cette application : 2026 = 138e édition. Texte de synthèse rédigé à partir d’articles de presse (Seneweb, Senego, APS/allAfrica) et d’un article d’histoire (Seneplus) ; à faire valider par le comité d’organisation.",
+  },
+  JMJ: {
+    accent: "#c2410c",
+    title: "Histoire des JMJ diocésaines de Ziguinchor",
+    subtitle: "Une journée de la jeunesse vécue chaque année dans le diocèse, en communion avec l’Église universelle.",
+    summary: "Rassemblement diocésain des jeunes de Casamance autour du Christ.",
+    practical: [
+      "Transport : bus (imposé)",
+      "Inscription : formulaire rapide",
+      "Organisation : région → diocèse / doyenné → paroisse",
+    ],
+    timeline: [
+      {
+        year: "1985",
+        heading: "Une initiative de saint Jean-Paul II",
+        paragraphs: [
+          "Les Journées mondiales de la jeunesse ont été instituées par le pape Jean-Paul II, qui a invité les jeunes du monde entier à se rassembler autour du Christ. Chaque année, les diocèses célèbrent à leur tour cette journée avec leurs jeunes : ce sont les JMJ diocésaines.",
+        ],
+      },
+      {
+        year: "Au Sénégal",
+        heading: "Une édition numérotée chaque année",
+        paragraphs: [
+          "Dans l’Église du Sénégal, les JMJ diocésaines sont numérotées : en mars 2026, la communauté catholique a célébré la 41e édition, dont la célébration de Nianing, dans le diocèse de Dakar, les 22 et 23 mars. C’est cette numérotation que retient l’application : 2026 correspond à la 41e édition.",
+        ],
+      },
+      {
+        year: "22 mars 2026",
+        heading: "Kafountine, Casamance",
+        paragraphs: [
+          "Dans le diocèse de Ziguinchor, les JMJ 2026 ont été accueillies par la paroisse Notre-Dame de la Joie de Kafountine, dans le doyenné de Bignona, autour du thème « Prenez courage ! Moi, j’ai vaincu le monde ». Devant des centaines de jeunes, l’évêque, Mgr Jean-Baptiste Valter Manga, les a invités à faire des choix responsables, à s’éloigner de la drogue et des excès et à miser sur l’éducation, le travail et l’agriculture pour bâtir leur avenir en Casamance.",
+        ],
+      },
+      {
+        year: "Demain",
+        heading: "Cap sur Ziguinchor",
+        paragraphs: [
+          "À la clôture de la rencontre, l’évêque a exprimé le souhait que les prochaines JMJ prévues à Ziguinchor prolongent cette dynamique de foi et de cohésion dans toute la région.",
+        ],
+      },
+    ],
+    note: "Texte de synthèse établi à partir d’articles de presse (Seneweb, Senego, Le Soleil) ; la chronologie complète des JMJ du diocèse reste à compléter avec la pastorale des jeunes.",
+  },
+  TEMENTO: {
+    accent: "#1f7a4d",
+    title: "Histoire du pèlerinage interdiocésain de Témento",
+    subtitle: "Le rendez-vous de la paix en Casamance, au sanctuaire Notre-Dame de la Paix.",
+    summary: "Pèlerinage interdiocésain réunissant Ziguinchor, Kolda et la sous-région.",
+    practical: [
+      "Transport : bus (imposé)",
+      "Inscription : formulaire rapide",
+      "Organisation : région → diocèse / doyenné → paroisse",
+    ],
+    timeline: [
+      {
+        year: "Le lieu",
+        heading: "Un sanctuaire dans la région de Sédhiou",
+        paragraphs: [
+          "Témento se trouve dans la région de Sédhiou, au sud du Sénégal. Le sanctuaire marial Notre-Dame de la Paix y accueille chaque année un pèlerinage interdiocésain, auquel des missionnaires oblats de Marie Immaculée sont associés.",
+        ],
+      },
+      {
+        year: "Chaque année",
+        heading: "Deux diocèses, un même pèlerinage",
+        paragraphs: [
+          "Le pèlerinage rassemble les diocésains de Ziguinchor et de Kolda autour de leurs évêques. Des dizaines de milliers de fidèles viennent du Sénégal, de la Gambie et de la Guinée-Bissau, et les jeunes de toute la Casamance y rejoignent le sanctuaire en marchant.",
+        ],
+      },
+      {
+        year: "26e édition",
+        heading: "Prier pour la réconciliation",
+        paragraphs: [
+          "Lors de la 26e édition, placée sous le thème « Marie, étoile de la Nouvelle Évangélisation », le nonce apostolique a invité les fidèles à demander à Marie, Notre-Dame de la Paix, le chemin de la paix et la réconciliation des cœurs en Casamance. Un message du pape François, transmis par le cardinal Parolin, les a encouragés à devenir des artisans de paix.",
+        ],
+      },
+      {
+        year: "2025",
+        heading: "37e édition",
+        paragraphs: [
+          "Des milliers de pèlerins du Sénégal, de la Gambie et de la Guinée-Bissau ont confié leur désir de paix à la Vierge Marie lors de la 37e édition. La numérotation retenue dans l’application suit cette référence : 37e édition en 2025, soit la 38e en 2026.",
+        ],
+      },
+      {
+        year: "Organisation",
+        heading: "Une affaire de toute la communauté",
+        paragraphs: [
+          "Chaque année, les autorités administratives accompagnent l’événement et prennent des dispositions de sécurité, d’hygiène et de santé pour que le pèlerinage se déroule dans de bonnes conditions.",
+        ],
+      },
+    ],
+    note: "Texte de synthèse établi à partir d’articles de presse (APS, Seneweb) et du site de la congrégation des Oblats ; la date de fondation et les détails historiques du sanctuaire restent à confirmer avec le comité d’organisation.",
+  },
+  ENFANTS: {
+    accent: "#0e8aa8",
+    title: "Le pèlerinage des enfants à Élinkine",
+    subtitle: "Un rendez-vous pour les 5 à 18 ans, au sanctuaire Notre-Dame de la Mission d’Élinkine.",
+    summary: "Pèlerinage encadré pour les enfants et adolescents au sanctuaire marial d’Élinkine.",
+    practical: [
+      "Âge : de 5 à 18 ans",
+      "Transport : bus (imposé)",
+      "Autorisation parentale : obligatoire pour les moins de 18 ans",
+    ],
+    timeline: [
+      {
+        year: "Le lieu",
+        heading: "Notre-Dame de la Mission d’Élinkine",
+        paragraphs: [
+          "Le sanctuaire marial Notre-Dame de la Mission se trouve à Élinkine, dans le département d’Oussouye, en Basse-Casamance. Il est un lieu de rassemblement marial pour tout le diocèse de Ziguinchor.",
+        ],
+      },
+      {
+        year: "Décembre 2025",
+        heading: "Un sanctuaire déjà habitué des pèlerinages",
+        paragraphs: [
+          "Les 6 et 7 décembre 2025, le diocèse de Ziguinchor y a vécu la 15e édition de son pèlerinage diocésain, preuve que le sanctuaire accueille régulièrement des foules de fidèles.",
+        ],
+      },
+      {
+        year: "Pour les enfants",
+        heading: "Une inscription encadrée",
+        paragraphs: [
+          "Ce pèlerinage s’adresse aux enfants de 5 à 18 ans. Pour tout participant de moins de 18 ans, l’autorisation d’un parent ou d’un tuteur est obligatoire, et le transport se fait en bus.",
+        ],
+      },
+    ],
+    note: "Les informations historiques propres au pèlerinage des enfants (création, éditions précédentes) ne sont pas encore publiées : elles seront rédigées avec le comité d’organisation avant diffusion.",
+  },
+};
+
 export function HistoryPage() {
+  const navigate = useNavigate();
+  const { user } = useApp();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedPel = (searchParams.get("pel") || "").toUpperCase();
+  const selectedKey: PilgrimageKey = requestedPel && Object.prototype.hasOwnProperty.call(PILGRIMAGES, requestedPel)
+    ? (requestedPel as PilgrimageKey)
+    : "POPENGUINE";
+  const selectedPilgrimage = PILGRIMAGES[selectedKey];
+  const history = PILGRIMAGE_HISTORY[selectedKey];
+
+  function selectPilgrimage(code: PilgrimageKey) {
+    setSearchParams({ pel: code }, { replace: true });
+  }
+
   return (
     <div className="react-page react-content">
-      <PageTitle eyebrow="À PROPOS" title="Pèlerinages et communautés" detail="Des rendez-vous de prière, de rencontre et de partage à travers la Casamance." />
-      <Card><h2>Une plateforme pour plusieurs pèlerinages</h2><p>Cette plateforme accompagne les pèlerins et les équipes organisatrices dans la préparation des inscriptions, le suivi des dossiers et la coordination avec les paroisses.</p><p className="mu">Les dates, thèmes et modalités varient selon le pèlerinage et l’édition. Consultez les informations communiquées par votre paroisse avant de préparer votre dossier.</p></Card>
-      <div className="react-grid">{Object.values(PILGRIMAGES).map((pilgrimage) => <Card key={pilgrimage.code}><h3>{pilgrimage.icon} {pilgrimage.shortName}</h3><p>{pilgrimage.name}</p><p className="mu">{pilgrimage.place}</p></Card>)}</div>
+      <PageTitle eyebrow="À PROPOS" title="Pèlerinages et communautés" detail="Des rendez-vous de prière, de rencontre et de partage à travers la Casamance et le Sénégal." />
+      <Card>
+        <h2>Une plateforme pour plusieurs pèlerinages</h2>
+        <p>Cette plateforme accompagne les pèlerins et les équipes organisatrices dans la préparation des inscriptions, le suivi des dossiers et la coordination avec les paroisses.</p>
+        <p className="mu">Sélectionnez un pèlerinage ci-dessous pour découvrir son histoire, son sens et ses repères pratiques. Les dates et tarifs exacts de chaque édition sont communiqués par votre paroisse.</p>
+      </Card>
+      <div className="react-grid react-history-selector" role="tablist" aria-label="Choisir un pèlerinage à découvrir">
+        {Object.values(PILGRIMAGES).map((pilgrimage) => {
+          const itemHistory = PILGRIMAGE_HISTORY[pilgrimage.code];
+          const active = pilgrimage.code === selectedKey;
+          return (
+            <button
+              key={pilgrimage.code}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              className={`card react-history-tab${active ? " active" : ""}`}
+              style={{ ["--pel-accent" as string]: itemHistory.accent }}
+              onClick={() => selectPilgrimage(pilgrimage.code)}
+            >
+              <div className="react-history-tab-head">
+                <span className="react-history-tab-icon" aria-hidden="true">{pilgrimage.icon}</span>
+                <span className="react-event-code">{pilgrimage.prefix}</span>
+              </div>
+              <h3>{pilgrimage.shortName}</h3>
+              <p>{pilgrimage.name}</p>
+              <p className="mu">{itemHistory.summary}</p>
+            </button>
+          );
+        })}
+      </div>
+      <Card className="react-history-detail">
+        <div
+          className="react-history-detail-inner"
+          role="tabpanel"
+          style={{ ["--pel-accent" as string]: history.accent }}
+        >
+          <div className="react-history-detail-head">
+            <span className="react-eyebrow">{selectedPilgrimage.place}</span>
+            <h2>{history.title}</h2>
+            <p className="mu">{history.subtitle}</p>
+          </div>
+          <div className="react-history-practical">
+            {history.practical.map((line) => (
+              <span key={line} className="react-history-chip">{line}</span>
+            ))}
+          </div>
+          <div className="react-timeline">
+            {history.timeline.map((entry) => (
+              <div className="react-tl" key={`${selectedKey}-${entry.year}-${entry.heading}`}>
+                <span className="react-tl-yr">{entry.year}</span>
+                <h3>{entry.heading}</h3>
+                {entry.paragraphs.map((paragraph, index) => (
+                  <p key={index}>{paragraph}</p>
+                ))}
+              </div>
+            ))}
+          </div>
+          <p className="mu react-history-note">{history.note}</p>
+          <div className="react-actions">
+            <button
+              type="button"
+              className="btn"
+              onClick={() => navigate(user?.role === "pelerin" ? "/pelerin/inscription" : "/inscription")}
+            >
+              Je m’inscris
+            </button>
+            <button type="button" className="btn sec" onClick={() => navigate("/pelerinages")}>
+              Voir les pèlerinages
+            </button>
+            <button type="button" className="btn sec" onClick={() => navigate("/")}>
+              Retour à l’accueil
+            </button>
+          </div>
+        </div>
+      </Card>
     </div>
   );
 }
