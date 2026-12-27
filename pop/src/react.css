@@ -1447,6 +1447,10 @@ main.react-main {
     background: linear-gradient(180deg, #132542, #0d1a30);
   }
 }
+.react-chart-m3-stage {
+  width: 100%;
+  min-height: 260px;
+}
 .react-chart-m3 canvas {
   width: 100%;
   display: block;

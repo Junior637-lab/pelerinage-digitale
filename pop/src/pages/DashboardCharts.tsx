@@ -447,7 +447,8 @@ function LineAreaChart({
 }
 
 function DioceseMap3D({ activeRecords }: { activeRecords: PilgrimRecord[] }) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const updateColumnsRef = useRef<((counts: Map<number, number>) => void) | null>(null);
   const [statusText, setStatusText] = useState("Chargement de la carte 3D…");
   const [selected, setSelected] = useState<{ parish: Parish; count: number } | null>(null);
 
@@ -459,36 +460,55 @@ function DioceseMap3D({ activeRecords }: { activeRecords: PilgrimRecord[] }) {
     return map;
   }, [activeRecords]);
 
+  const countByParishRef = useRef(countByParish);
+  countByParishRef.current = countByParish;
+
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
+    updateColumnsRef.current?.(countByParish);
+    setSelected((prev) =>
+      prev ? { parish: prev.parish, count: countByParish.get(prev.parish.id) || 0 } : null,
+    );
+  }, [countByParish]);
+
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
     let disposed = false;
     let rafId = 0;
-    let cleanupListeners: (() => void) | null = null;
-    let rendererToDispose: { dispose: () => void; forceContextLoss?: () => void } | null = null;
+    let cleanup: (() => void) | null = null;
+
+    setStatusText("Chargement de la carte 3D…");
 
     void import("three")
       .then((THREE) => {
-        if (disposed || !canvas.isConnected) return;
+        if (disposed || !stage.isConnected) return;
 
-        const width = canvas.parentElement?.clientWidth || 520;
-        const height = Math.max(290, Math.min(440, Math.round(width * 0.68)));
+        const width = Math.max(260, stage.clientWidth || 520);
+        const height = Math.max(260, Math.min(440, Math.round(width * 0.68)));
 
         let renderer: InstanceType<typeof THREE.WebGLRenderer>;
         try {
-          renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-        } catch {
+          renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "default" });
+        } catch (err) {
+          console.error("WebGLRenderer init failed:", err);
           setStatusText("Rendu 3D indisponible sur cet appareil (WebGL désactivé).");
           return;
         }
-        rendererToDispose = renderer;
+
+        const canvas = renderer.domElement;
+        canvas.setAttribute("aria-label", "Carte 3D des paroisses");
+        canvas.style.width = "100%";
+        canvas.style.height = `${height}px`;
+        canvas.style.display = "block";
+        stage.innerHTML = "";
+        stage.appendChild(canvas);
+
         renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
         renderer.setSize(width, height, false);
-        canvas.style.height = `${height}px`;
 
         const scene = new THREE.Scene();
         const camera = new THREE.PerspectiveCamera(38, width / height, 0.1, 100);
-        scene.add(new THREE.AmbientLight(0xffffff, 0.92));
+        scene.add(new THREE.AmbientLight(0xffffff, 0.95));
         const dirLight = new THREE.DirectionalLight(0xffffff, 0.72);
         dirLight.position.set(4, 9, 6);
         scene.add(dirLight);
@@ -498,49 +518,84 @@ function DioceseMap3D({ activeRecords }: { activeRecords: PilgrimRecord[] }) {
 
         const MW = 8.1;
         const MH = 7.13;
-        const texture = new THREE.TextureLoader().load(carteUrl);
-        const plane = new THREE.Mesh(
-          new THREE.PlaneGeometry(MW, MH),
-          new THREE.MeshStandardMaterial({ map: texture, roughness: 0.95 }),
+        const textureLoader = new THREE.TextureLoader();
+        const texture = textureLoader.load(
+          carteUrl,
+          (loaded) => {
+            if (disposed) return;
+            loaded.colorSpace = THREE.SRGBColorSpace;
+            loaded.needsUpdate = true;
+          },
+          undefined,
+          (err) => {
+            console.error("Failed to load 3D map texture:", err);
+          },
         );
+        texture.colorSpace = THREE.SRGBColorSpace;
+
+        const planeGeo = new THREE.PlaneGeometry(MW, MH);
+        const planeMat = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.95 });
+        const plane = new THREE.Mesh(planeGeo, planeMat);
         plane.rotation.x = -Math.PI / 2;
         group.add(plane);
 
-        const base = new THREE.Mesh(
-          new THREE.BoxGeometry(MW, 0.22, MH),
-          new THREE.MeshStandardMaterial({ color: 0x6d8797 }),
-        );
+        const baseGeo = new THREE.BoxGeometry(MW, 0.22, MH);
+        const baseMat = new THREE.MeshStandardMaterial({ color: 0x6d8797 });
+        const base = new THREE.Mesh(baseGeo, baseMat);
         base.position.y = -0.12;
         group.add(base);
 
-        const maxCount = Math.max(1, ...PARISHES.map((p) => countByParish.get(p.id) || 0));
-        const columns: Array<InstanceType<typeof THREE.Mesh>> = [];
+        const columnsGroup = new THREE.Group();
+        group.add(columnsGroup);
+        let columns: Array<InstanceType<typeof THREE.Mesh>> = [];
 
-        PARISHES.forEach((parish) => {
-          const xy = MAP_COORDS[parish.locality];
-          if (!xy) return;
-          const count = countByParish.get(parish.id) || 0;
-          const colHeight = 0.14 + (count / maxCount) * 2.5;
-          const color = new THREE.Color(parishColor(parish));
-          const mesh = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.14, 0.14, colHeight, 22),
-            new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.1 }),
-          );
-          mesh.position.set((xy[0] / 810 - 0.5) * MW, colHeight / 2, (xy[1] / 713 - 0.5) * MH);
-          mesh.userData = { parish, count };
-          group.add(mesh);
-          columns.push(mesh);
+        const clearColumns = () => {
+          columnsGroup.children.forEach((child) => {
+            if (child instanceof THREE.Mesh) {
+              child.geometry.dispose();
+              if (Array.isArray(child.material)) {
+                child.material.forEach((m) => m.dispose());
+              } else {
+                child.material.dispose();
+              }
+            }
+          });
+          columnsGroup.clear();
+          columns = [];
+        };
 
-          const cap = new THREE.Mesh(
-            new THREE.SphereGeometry(0.165, 16, 12),
-            new THREE.MeshStandardMaterial({ color }),
-          );
-          cap.position.set(mesh.position.x, colHeight, mesh.position.z);
-          group.add(cap);
-        });
+        const buildColumns = (counts: Map<number, number>) => {
+          clearColumns();
+          const maxCount = Math.max(1, ...PARISHES.map((p) => counts.get(p.id) || 0));
+          PARISHES.forEach((parish) => {
+            const xy = MAP_COORDS[parish.locality];
+            if (!xy) return;
+            const count = counts.get(parish.id) || 0;
+            const colHeight = 0.14 + (count / maxCount) * 2.5;
+            const color = new THREE.Color(parishColor(parish));
+            const mesh = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.14, 0.14, colHeight, 22),
+              new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.1 }),
+            );
+            mesh.position.set((xy[0] / 810 - 0.5) * MW, colHeight / 2, (xy[1] / 713 - 0.5) * MH);
+            mesh.userData = { parish, count };
+            columnsGroup.add(mesh);
+            columns.push(mesh);
 
+            const cap = new THREE.Mesh(
+              new THREE.SphereGeometry(0.165, 16, 12),
+              new THREE.MeshStandardMaterial({ color }),
+            );
+            cap.position.set(mesh.position.x, colHeight, mesh.position.z);
+            cap.userData = { parish, count };
+            columnsGroup.add(cap);
+            columns.push(cap);
+          });
+        };
+
+        buildColumns(countByParishRef.current);
+        updateColumnsRef.current = buildColumns;
         setStatusText("Touchez ou cliquez sur une colonne pour afficher la paroisse.");
-        setSelected(null);
 
         const state = {
           ry: 0.45,
@@ -559,7 +614,11 @@ function DioceseMap3D({ activeRecords }: { activeRecords: PilgrimRecord[] }) {
         };
 
         const onPointerDown = (e: PointerEvent) => {
-          canvas.setPointerCapture(e.pointerId);
+          try {
+            canvas.setPointerCapture(e.pointerId);
+          } catch {
+            // ignore unsupported pointer capture
+          }
           state.pts.set(e.pointerId, [e.clientX, e.clientY]);
           state.auto = false;
           state.moved = 0;
@@ -583,7 +642,7 @@ function DioceseMap3D({ activeRecords }: { activeRecords: PilgrimRecord[] }) {
           if (state.pts.size === 2) {
             const vals = Array.from(state.pts.values());
             const dist = Math.hypot(vals[0][0] - vals[1][0], vals[0][1] - vals[1][1]);
-            if (state.pd > 0) {
+            if (state.pd > 0 && dist > 0) {
               state.d = Math.max(5, Math.min(20, (state.d * state.pd) / dist));
             }
             state.pd = dist;
@@ -593,6 +652,7 @@ function DioceseMap3D({ activeRecords }: { activeRecords: PilgrimRecord[] }) {
 
         const pick = (e: PointerEvent) => {
           const rect = canvas.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0) return;
           const raycaster = new THREE.Raycaster();
           raycaster.setFromCamera(
             new THREE.Vector2(
@@ -610,12 +670,20 @@ function DioceseMap3D({ activeRecords }: { activeRecords: PilgrimRecord[] }) {
 
         const onPointerUp = (e: PointerEvent) => {
           state.pts.delete(e.pointerId);
-          if (state.moved < 6) pick(e);
+          try {
+            if (canvas.hasPointerCapture(e.pointerId)) {
+              canvas.releasePointerCapture(e.pointerId);
+            }
+          } catch {
+            // ignore
+          }
+          if (state.moved < 8) pick(e);
           state.pd = 0;
         };
 
         const onPointerCancel = (e: PointerEvent) => {
           state.pts.delete(e.pointerId);
+          state.pd = 0;
         };
 
         const onWheel = (e: WheelEvent) => {
@@ -629,29 +697,20 @@ function DioceseMap3D({ activeRecords }: { activeRecords: PilgrimRecord[] }) {
         canvas.addEventListener("pointercancel", onPointerCancel);
         canvas.addEventListener("wheel", onWheel, { passive: false });
 
-        const resizeObserver = typeof ResizeObserver !== "undefined" && canvas.parentElement
-          ? new ResizeObserver(() => {
-              const nextW = canvas.parentElement?.clientWidth || width;
-              if (nextW <= 0) return;
-              const nextH = Math.max(260, Math.min(440, Math.round(nextW * 0.68)));
-              camera.aspect = nextW / nextH;
-              camera.updateProjectionMatrix();
-              renderer.setSize(nextW, nextH, false);
-              canvas.style.height = `${nextH}px`;
-            })
-          : null;
-        if (resizeObserver && canvas.parentElement) {
-          resizeObserver.observe(canvas.parentElement);
-        }
-
-        cleanupListeners = () => {
-          resizeObserver?.disconnect();
-          canvas.removeEventListener("pointerdown", onPointerDown);
-          canvas.removeEventListener("pointermove", onPointerMove);
-          canvas.removeEventListener("pointerup", onPointerUp);
-          canvas.removeEventListener("pointercancel", onPointerCancel);
-          canvas.removeEventListener("wheel", onWheel);
+        const applySize = () => {
+          const nextW = stage.clientWidth;
+          if (!nextW || nextW <= 0) return;
+          const nextH = Math.max(260, Math.min(440, Math.round(nextW * 0.68)));
+          camera.aspect = nextW / nextH;
+          camera.updateProjectionMatrix();
+          renderer.setSize(nextW, nextH, false);
+          canvas.style.height = `${nextH}px`;
         };
+
+        const resizeObserver = typeof ResizeObserver !== "undefined"
+          ? new ResizeObserver(applySize)
+          : null;
+        resizeObserver?.observe(stage);
 
         const loop = () => {
           if (disposed || !canvas.isConnected) return;
@@ -661,8 +720,29 @@ function DioceseMap3D({ activeRecords }: { activeRecords: PilgrimRecord[] }) {
           rafId = requestAnimationFrame(loop);
         };
         loop();
+
+        cleanup = () => {
+          updateColumnsRef.current = null;
+          resizeObserver?.disconnect();
+          canvas.removeEventListener("pointerdown", onPointerDown);
+          canvas.removeEventListener("pointermove", onPointerMove);
+          canvas.removeEventListener("pointerup", onPointerUp);
+          canvas.removeEventListener("pointercancel", onPointerCancel);
+          canvas.removeEventListener("wheel", onWheel);
+          clearColumns();
+          texture.dispose();
+          planeGeo.dispose();
+          planeMat.dispose();
+          baseGeo.dispose();
+          baseMat.dispose();
+          renderer.dispose();
+          if (canvas.parentElement === stage) {
+            stage.removeChild(canvas);
+          }
+        };
       })
-      .catch(() => {
+      .catch((err) => {
+        console.error("Failed to initialize 3D map:", err);
         if (!disposed) {
           setStatusText("Rendu 3D indisponible pour le moment.");
         }
@@ -671,15 +751,13 @@ function DioceseMap3D({ activeRecords }: { activeRecords: PilgrimRecord[] }) {
     return () => {
       disposed = true;
       cancelAnimationFrame(rafId);
-      cleanupListeners?.();
       try {
-        rendererToDispose?.dispose();
-        rendererToDispose?.forceContextLoss?.();
-      } catch {
-        // ignore WebGL cleanup errors
+        cleanup?.();
+      } catch (err) {
+        console.error("3D map cleanup error:", err);
       }
     };
-  }, [countByParish]);
+  }, []);
 
   return (
     <div>
@@ -688,7 +766,7 @@ function DioceseMap3D({ activeRecords }: { activeRecords: PilgrimRecord[] }) {
         Glissez pour pivoter, utilisez la molette ou pincez pour zoomer, cliquez sur une colonne pour son détail.
       </p>
       <div className="react-chart-m3">
-        <canvas ref={canvasRef} aria-label="Carte 3D des paroisses" />
+        <div ref={stageRef} className="react-chart-m3-stage" />
         <div className="react-chart-m3-info">
           {selected ? (
             <>
