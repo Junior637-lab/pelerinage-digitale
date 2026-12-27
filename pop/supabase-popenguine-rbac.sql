@@ -1116,15 +1116,17 @@ begin
       raise exception 'Indiquez le motif du rejet.';
     end if;
     if p_status = 'valide' then
-      -- Vérifier le montant dû (campagne prioritaire, sinon edition_settings)
+      -- Vérifier le montant dû selon les options cochées par le pèlerin (campagne prioritaire, sinon edition_settings)
       if v_pilgrim.campaign_id is not null then
         select coalesce(tar_badge, 0) + coalesce(tar_transport, 0)
-          + coalesce(tar_hebergement, 0) + coalesce(tar_repas, 0)
+          + case when coalesce(v_pilgrim.heb, false) then coalesce(tar_hebergement, 0) else 0 end
+          + case when coalesce(v_pilgrim.repas, false) then coalesce(tar_repas, 0) else 0 end
         into v_due from public.pilgrimage_campaigns
         where id = v_pilgrim.campaign_id;
       else
         select coalesce(tar_badge, 0) + coalesce(tar_transport, 0)
-          + coalesce(tar_hebergement, 0) + coalesce(tar_repas, 0)
+          + case when coalesce(v_pilgrim.heb, false) then coalesce(tar_hebergement, 0) else 0 end
+          + case when coalesce(v_pilgrim.repas, false) then coalesce(tar_repas, 0) else 0 end
         into v_due from public.edition_settings
         where pel = v_pilgrim.pel and ed = v_pilgrim.ed;
       end if;
@@ -1134,7 +1136,7 @@ begin
 
       -- Si un tarif est défini (> 0), exiger la confirmation préalable du paiement reçu
       if coalesce(v_due, 0) > 0 and coalesce(v_paid, 0) < v_due then
-        raise exception 'Le paiement Wave/Orange Money doit d’abord être reçu et confirmé avant de valider l’inscription.';
+        raise exception 'Paiement insuffisant ou non confirmé en caisse (reçu : % FCFA, attendu : % FCFA). Confirmez d’abord la réception Wave/Orange Money.', coalesce(v_paid, 0), coalesce(v_due, 0);
       end if;
       -- Même si le tarif est à 0, si une déclaration de paiement est en attente non confirmée, bloquer la validation
       if v_pilgrim.dpay is not null and v_pilgrim.dpay ->> 'status' = 'pend' then

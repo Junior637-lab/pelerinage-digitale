@@ -651,10 +651,38 @@ export function AdminGlobalPilgrimsPage() {
     }
   }, [syncFromSupabase]);
 
-  const paidCodes = useMemo(
-    () => new Set(meta.pay.filter((p) => p.montant > 0 && !p.ann && !p.rev).map((p) => p.code)),
-    [meta.pay],
-  );
+  const paidByCode = useMemo(() => {
+    const map = new Map<string, number>();
+    meta.pay.forEach((p) => {
+      if (p.montant > 0 && !p.ann && !p.rev && p.verif !== false) {
+        map.set(p.code, (map.get(p.code) || 0) + p.montant);
+      }
+    });
+    return map;
+  }, [meta.pay]);
+
+  const paidCodes = useMemo(() => new Set(paidByCode.keys()), [paidByCode]);
+
+  function getDueForRecord(record: PilgrimRecord): number {
+    const campaign = record.campaignId
+      ? campaigns.find((c) => c.id === record.campaignId)
+      : campaigns.find((c) => c.pel === record.pel && c.edition_year === record.ed);
+    if (campaign) {
+      return (
+        campaign.tar_badge
+        + campaign.tar_transport
+        + (record.heb ? campaign.tar_hebergement : 0)
+        + (record.repas ? campaign.tar_repas : 0)
+      );
+    }
+    const tariff = meta.tarP[record.pel] || meta.tar;
+    return (
+      (Number(tariff.badge) || 0)
+      + (Number(tariff.transport) || 0)
+      + (record.heb ? Number(tariff.hebergement) || 0 : 0)
+      + (record.repas ? Number(tariff.repas) || 0 : 0)
+    );
+  }
 
   async function handleValidatePayment(record: PilgrimRecord) {
     if (!supabaseClient || !record.dpay) return;
@@ -757,6 +785,64 @@ export function AdminGlobalPilgrimsPage() {
     setBusyCode(record.code);
     setNotice(null);
     try {
+      const due = getDueForRecord(record);
+      const paid = paidByCode.get(record.code) || 0;
+
+      if (paid === 0 && due > 0 && user?.role === "admin") {
+        const defaultAmount = record.dpay?.status === "ok" && record.dpay.amount > 0 ? record.dpay.amount : due;
+        const ok = window.confirm(
+          `Aucun encaissement n’est encore enregistré en caisse pour ${record.prenom} ${record.nom} (${record.code}).\n\n`
+          + `• Montant attendu : ${formatMoney(due)}\n\n`
+          + `Confirmez-vous avoir bien reçu ${formatMoney(defaultAmount)} (Wave / Orange Money / Espèces) ?\n`
+          + `Cliquez OK pour enregistrer ce paiement comme reçu et valider l’inscription.`,
+        );
+        if (!ok) return;
+
+        const nowIso = new Date().toISOString();
+        const mode = record.dpay?.mode || (record.paiement === "wave" || record.paiement === "orange_money" ? record.paiement : "wave");
+        const ref = record.dpay?.ref || `ADMIN-${record.code}-${Date.now().toString().slice(-6)}`;
+        const { data: savedPayment, error: payErr } = await supabaseClient
+          .from("payments")
+          .insert({
+            code: record.code,
+            paid_at: nowIso,
+            type: "inscription",
+            montant: defaultAmount,
+            mode,
+            ref,
+            note: "Paiement confirmé par l’administrateur lors de la validation.",
+            by_user: user.nom || user.id,
+            vby: user.nom || user.id,
+            auto: false,
+            verif: true,
+            ann: false,
+          })
+          .select("id")
+          .single();
+        if (payErr) throw payErr;
+
+        setMeta((current) => ({
+          ...current,
+          seq: current.seq + 1,
+          pay: [
+            ...current.pay,
+            {
+              id: current.seq + 1,
+              dbId: Number(savedPayment?.id) || undefined,
+              code: record.code,
+              date: nowIso,
+              type: "inscription",
+              montant: defaultAmount,
+              mode,
+              ref,
+              by: user.nom || user.id,
+              vby: user.nom || user.id,
+              verif: true,
+            },
+          ],
+        }));
+      }
+
       const { error } = await supabaseClient.rpc("transition_pilgrim_status", {
         p_code: record.code,
         p_status: "valide",
@@ -912,6 +998,8 @@ export function AdminGlobalPilgrimsPage() {
           <div className="react-list">
             {validatedPayments.map((r) => {
               const isRegValidated = r.statut === "valide" || r.statut === "validee";
+              const due = getDueForRecord(r);
+              const paid = paidByCode.get(r.code) || 0;
               return (
                 <div className="react-admin-row" key={r.code} style={{ flexWrap: "wrap", gap: "0.75rem" }}>
                   <div style={{ flex: "1 1 300px" }}>
@@ -919,7 +1007,8 @@ export function AdminGlobalPilgrimsPage() {
                     <p className="mu">
                       CEB : {r.ceb || "—"} · Tél : {formatPhone(r.tel)} ·{" "}
                       <b>{paymentModeLabel(r.dpay?.mode || r.paiement)}</b>
-                      {r.dpay?.amount ? ` : ${formatMoney(r.dpay.amount)}` : ""}
+                      {paid > 0 ? ` · Encaissé : ${formatMoney(paid)}` : r.dpay?.amount ? ` : ${formatMoney(r.dpay.amount)}` : ""}
+                      {due > 0 ? ` / Attendu : ${formatMoney(due)}` : ""}
                       {r.dpay?.ref ? ` · Réf. : ${r.dpay.ref}` : ""}
                     </p>
                   </div>
