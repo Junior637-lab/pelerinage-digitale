@@ -1653,7 +1653,6 @@ export function HistoryPage() {
               onClick={() => selectPilgrimage(pilgrimage.code)}
             >
               <div className="react-history-tab-head">
-                <span className="react-history-tab-icon" aria-hidden="true">{pilgrimage.icon}</span>
                 <span className="react-event-code">{pilgrimage.prefix}</span>
               </div>
               <h3>{pilgrimage.shortName}</h3>

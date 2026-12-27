@@ -2178,12 +2178,7 @@ main.react-main {
 .react-history-tab-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
-}
-.react-history-tab-icon {
-  font-size: 22px;
-  line-height: 1;
 }
 .react-history-tab h3 {
   margin: 4px 0 0;
