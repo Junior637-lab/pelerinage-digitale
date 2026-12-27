@@ -357,6 +357,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const activatingRef = useRef<{ token: string; promise: Promise<AccountProfile | null> } | null>(null);
   const recordsRef = useRef<PilgrimRecord[]>(records);
   recordsRef.current = records;
+  const userRef = useRef<AccountProfile | null>(user);
+  userRef.current = user;
 
   const setRecords = useCallback(
     (updater: (current: PilgrimRecord[]) => PilgrimRecord[]) => {
@@ -614,12 +616,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
     let active = true;
     const subscription = supabaseClient.auth.onAuthStateChange((event, session) => {
       if (event === "PASSWORD_RECOVERY") setPasswordRecoveryMode(true);
-      if (event === "SIGNED_IN" && session) {
+      if (event === "SIGNED_OUT") {
+        activatingRef.current = null;
+        if (active) {
+          setUser(null);
+          setAuthLoading(false);
+        }
+        return;
+      }
+      if (event === "SIGNED_IN" && session && userRef.current?.id !== session.user.id) {
         setAuthLoading(true);
       }
-      Promise.resolve().then(() => {
+      // Defer to a macrotask so Supabase queries never deadlock the internal auth lock.
+      window.setTimeout(() => {
         if (active && !signupInProgressRef.current) void activateSession(session);
-      });
+      }, 0);
     }).data.subscription;
 
     void supabaseClient.auth.getSession().then(({ data, error }) => {
@@ -676,10 +687,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const startGoogle = useCallback(async (intent: "login" | "pelerin" | "admin" = "login") => {
     if (!supabaseClient) throw new Error("Supabase n’est pas configuré.");
-    if (intent === "admin" || intent === "pelerin") {
-      sessionStorage.setItem("pop_google_signup", intent);
-    } else {
-      sessionStorage.removeItem("pop_google_signup");
+    // Clear any previous local session (e.g. admin session) before switching Google accounts.
+    await supabaseClient.auth.signOut({ scope: "local" }).catch(() => undefined);
+    setUser(null);
+    try {
+      if (intent === "admin" || intent === "pelerin") {
+        sessionStorage.setItem("pop_google_signup", intent);
+      } else {
+        sessionStorage.removeItem("pop_google_signup");
+      }
+      if (intent === "pelerin") {
+        const savedReturn = sessionStorage.getItem("pop_auth_return_to") || "";
+        if (!savedReturn.startsWith("/pelerin")) {
+          sessionStorage.removeItem("pop_auth_return_to");
+        }
+      }
+    } catch {
+      // ignore storage errors
     }
     const configUrl = window.PELERINAGE_SUPABASE_CONFIG?.appUrl?.trim();
     const redirectTo = configUrl || window.location.href.split("#")[0];
@@ -914,12 +938,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [user]);
 
   const signOut = useCallback(async () => {
-    if (supabaseClient) {
-      const { error } = await supabaseClient.auth.signOut();
-      if (error) throw error;
+    try {
+      if (supabaseClient) {
+        const { error } = await supabaseClient.auth.signOut();
+        if (error) {
+          await supabaseClient.auth.signOut({ scope: "local" }).catch(() => undefined);
+        }
+      }
+    } finally {
+      activatingRef.current = null;
+      try {
+        sessionStorage.removeItem("pop_google_signup");
+        sessionStorage.removeItem("pop_auth_return_to");
+      } catch {
+        // ignore storage errors
+      }
+      setUser(null);
+      setAuthMessage("");
+      setAuthLoading(false);
     }
-    setUser(null);
-    setAuthMessage("");
   }, []);
 
   const reloadPublicConfig = useCallback(async () => {
