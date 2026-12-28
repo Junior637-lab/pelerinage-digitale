@@ -868,6 +868,80 @@ main.react-main {
   font-size: 14.5px;
   line-height: 1.55;
 }
+.react-modal--primary {
+  border-top-color: var(--pr);
+}
+.react-modal--ok {
+  border-top-color: var(--ok);
+}
+.react-modal--danger {
+  border-top-color: var(--ko);
+}
+.react-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.react-modal-close {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--bd);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--mu);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s, color 0.15s;
+}
+.react-modal-close:hover:not(:disabled) {
+  background: var(--pr2);
+  color: var(--tx);
+}
+.react-modal-summary {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--bd);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--pr) 5%, var(--card));
+}
+.react-modal-summary > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13.5px;
+}
+.react-modal-summary span {
+  color: var(--mu);
+  white-space: nowrap;
+}
+.react-modal-summary b {
+  color: var(--tx);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.react-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+.btn.danger {
+  background: var(--ko);
+  color: #fff;
+  border-color: transparent;
+}
+.btn.danger:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
 
 .react-form-card { max-width: 780px; margin-left: auto !important; margin-right: auto !important; }
 .react-form-card h3, .react-subsection h3 { margin: 8px 0 0; }

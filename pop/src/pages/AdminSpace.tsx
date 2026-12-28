@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useApp, toPaymentRecord } from "../AppContext";
 import {
@@ -23,6 +23,62 @@ import {
   formatAuditTitle,
 } from "./exportUtils";
 import { AdminChartsSection } from "./DashboardCharts";
+
+function ModalCard({
+  eyebrow,
+  title,
+  variant = "primary",
+  busy = false,
+  onClose,
+  children,
+}: {
+  eyebrow: string;
+  title: string;
+  variant?: "primary" | "ok" | "danger";
+  busy?: boolean;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !busy) onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [busy, onClose]);
+
+  const titleId = `modal-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+  return (
+    <div
+      className="react-modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+      onClick={(event) => {
+        if (event.target === event.currentTarget && !busy) onClose();
+      }}
+    >
+      <div className={`react-modal react-modal--${variant}`}>
+        <div className="react-modal-head">
+          <div>
+            <span className="react-eyebrow">{eyebrow}</span>
+            <h2 id={titleId}>{title}</h2>
+          </div>
+          <button
+            type="button"
+            className="react-modal-close"
+            aria-label="Fermer"
+            disabled={busy}
+            onClick={onClose}
+          >
+            ✕
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
 
 export function AdminDashboardPage() {
   const { records, campaigns, syncFromSupabase, reloadCampaigns } = useApp();
@@ -299,6 +355,9 @@ export function AdminResponsablesPage() {
   const [cebChoiceByReq, setCebChoiceByReq] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [rejectingReq, setRejectingReq] = useState<ResponsableRequest | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
+  const [rejectError, setRejectError] = useState("");
 
   async function loadAll() {
     if (!supabaseClient) return;
@@ -344,24 +403,42 @@ export function AdminResponsablesPage() {
     }
   }
 
-  async function rejectRequest(req: ResponsableRequest) {
-    if (!supabaseClient) return;
-    const reason = window.prompt("Motif du rejet de la demande (min. 4 caractères) :");
-    if (!reason || reason.trim().length < 4) return;
+  function openRejectModal(req: ResponsableRequest) {
+    setRejectingReq(req);
+    setRejectReason("");
+    setRejectError("");
+  }
+
+  function closeRejectModal() {
+    setRejectingReq(null);
+    setRejectReason("");
+    setRejectError("");
+  }
+
+  async function submitRejectRequest(event: FormEvent) {
+    event.preventDefault();
+    if (!supabaseClient || !rejectingReq) return;
+    const reason = rejectReason.trim();
+    if (reason.length < 4) {
+      setRejectError("Indiquez un motif d’au moins 4 caractères.");
+      return;
+    }
     setBusy(true);
     setNotice(null);
+    setRejectError("");
     try {
       const { error } = await supabaseClient.rpc("review_responsable_request", {
-        p_request_id: req.id,
+        p_request_id: rejectingReq.id,
         p_decision: "rejected",
         p_ceb_id: null,
-        p_reason: reason.trim(),
+        p_reason: reason,
       });
       if (error) throw error;
+      closeRejectModal();
       await loadAll();
       setNotice({ kind: "ok", text: "Demande rejetée." });
     } catch (err) {
-      setNotice({ kind: "error", text: err instanceof Error ? err.message : "Rejet impossible." });
+      setRejectError(err instanceof Error ? err.message : "Rejet impossible.");
     } finally {
       setBusy(false);
     }
@@ -430,7 +507,7 @@ export function AdminResponsablesPage() {
                     <button className="btn sm" disabled={busy} onClick={() => void approveResponsable(req)}>
                       Approuver le compte
                     </button>
-                    <button className="btn sm sec" disabled={busy} onClick={() => void rejectRequest(req)}>
+                    <button className="btn sm sec" disabled={busy} onClick={() => openRejectModal(req)}>
                       Rejeter
                     </button>
                   </div>
@@ -465,6 +542,36 @@ export function AdminResponsablesPage() {
           {!responsables.length && <p className="mu">Aucun responsable enregistré.</p>}
         </div>
       </section>
+
+      {rejectingReq && (
+        <ModalCard
+          eyebrow="REJET DE LA DEMANDE"
+          title="Motif du rejet"
+          variant="danger"
+          busy={busy}
+          onClose={closeRejectModal}
+        >
+          <p className="mu">Ce motif sera enregistré et visible par le demandeur.</p>
+          <form className="react-form" onSubmit={(e) => void submitRejectRequest(e)}>
+            <label>
+              Motif *
+              <textarea
+                rows={3}
+                autoFocus
+                required
+                value={rejectReason}
+                placeholder="Précisez la raison du refus (min. 4 caractères)…"
+                onChange={(e) => { setRejectReason(e.target.value); setRejectError(""); }}
+              />
+            </label>
+            {rejectError && <p className="react-field-error" role="alert">{rejectError}</p>}
+            <div className="react-modal-actions">
+              <button type="button" className="btn sec" disabled={busy} onClick={closeRejectModal}>Annuler</button>
+              <button type="submit" className="btn danger" disabled={busy}>{busy ? "Enregistrement…" : "Confirmer le rejet"}</button>
+            </div>
+          </form>
+        </ModalCard>
+      )}
     </div>
   );
 }
@@ -476,6 +583,9 @@ export function AdminCebsPage() {
   const [nom, setNom] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [renamingCeb, setRenamingCeb] = useState<CebRecord | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [renameError, setRenameError] = useState("");
 
   async function loadCebs() {
     if (!supabaseClient) return;
@@ -543,13 +653,35 @@ export function AdminCebsPage() {
     }
   }
 
-  async function renameCeb(ceb: CebRecord) {
-    if (!supabaseClient) return;
-    const nextName = window.prompt("Nouveau nom de la CEB :", ceb.nom);
-    if (!nextName || !nextName.trim() || nextName.trim() === ceb.nom) return;
+  function openRenameModal(ceb: CebRecord) {
+    setRenamingCeb(ceb);
+    setRenameValue(ceb.nom);
+    setRenameError("");
+  }
+
+  function closeRenameModal() {
+    setRenamingCeb(null);
+    setRenameValue("");
+    setRenameError("");
+  }
+
+  async function submitRenameCeb(event: FormEvent) {
+    event.preventDefault();
+    if (!supabaseClient || !renamingCeb) return;
+    const trimmed = renameValue.trim();
+    if (!trimmed) {
+      setRenameError("Saisissez un nom de CEB.");
+      return;
+    }
+    if (trimmed === renamingCeb.nom) {
+      setRenameError("Le nouveau nom est identique au nom actuel.");
+      return;
+    }
     setBusy(true);
+    setNotice(null);
+    setRenameError("");
     try {
-      const { error } = await supabaseClient.from("ceb").update({ nom: nextName.trim() }).eq("id", ceb.id);
+      const { error } = await supabaseClient.from("ceb").update({ nom: trimmed }).eq("id", renamingCeb.id);
       if (error) {
         let serverMsg = "";
         try {
@@ -560,10 +692,12 @@ export function AdminCebsPage() {
         } catch { /* ignore */ }
         throw new Error(serverMsg || (error && typeof error === "object" && "message" in error ? String((error as { message: unknown }).message) : "Opération impossible."));
       }
+      const oldName = renamingCeb.nom;
+      closeRenameModal();
       await loadCebs();
-      setNotice({ kind: "ok", text: "CEB renommée." });
+      setNotice({ kind: "ok", text: `CEB « ${oldName} » renommée en « ${trimmed} ».` });
     } catch (err) {
-      setNotice({ kind: "error", text: err instanceof Error ? err.message : "Modification impossible." });
+      setRenameError(err instanceof Error ? err.message : "Modification impossible.");
     } finally {
       setBusy(false);
     }
@@ -605,7 +739,7 @@ export function AdminCebsPage() {
                   <p className="mu">{count} pèlerin(s) inscrit(s) · {c.is_active ? "Active" : "Désactivée"}</p>
                 </div>
                 <div className="react-row-actions">
-                  <button className="btn sm sec" disabled={busy} onClick={() => void renameCeb(c)}>Renommer</button>
+                  <button className="btn sm sec" disabled={busy} onClick={() => openRenameModal(c)}>Renommer</button>
                   <button className="btn sm sec" disabled={busy} onClick={() => void toggleCeb(c)}>
                     {c.is_active ? "Désactiver" : "Activer"}
                   </button>
@@ -615,6 +749,37 @@ export function AdminCebsPage() {
           })}
         </div>
       </section>
+
+      {renamingCeb && (
+        <ModalCard
+          eyebrow="MODIFICATION DE LA CEB"
+          title="Renommer la CEB"
+          variant="primary"
+          busy={busy}
+          onClose={closeRenameModal}
+        >
+          <p className="mu">
+            Paroisse : <b>{PARISHES.find((p) => p.id === renamingCeb.parish_id)?.name || `Paroisse #${renamingCeb.parish_id}`}</b> · Nom actuel : <b>{renamingCeb.nom}</b>
+          </p>
+          <form className="react-form" onSubmit={(e) => void submitRenameCeb(e)}>
+            <label>
+              Nouveau nom *
+              <input
+                autoFocus
+                required
+                value={renameValue}
+                placeholder="Ex : Saint Michel"
+                onChange={(e) => { setRenameValue(e.target.value); setRenameError(""); }}
+              />
+            </label>
+            {renameError && <p className="react-field-error" role="alert">{renameError}</p>}
+            <div className="react-modal-actions">
+              <button type="button" className="btn sec" disabled={busy} onClick={closeRenameModal}>Annuler</button>
+              <button type="submit" className="btn" disabled={busy}>{busy ? "Enregistrement…" : "Enregistrer"}</button>
+            </div>
+          </form>
+        </ModalCard>
+      )}
     </div>
   );
 }
@@ -643,6 +808,11 @@ export function AdminGlobalPilgrimsPage() {
   const [campaignFilter, setCampaignFilter] = useState("");
   const [busyCode, setBusyCode] = useState("");
   const [notice, setNotice] = useState<{ kind: "ok" | "error" | "info"; text: string } | null>(null);
+  const [confirmPayRecord, setConfirmPayRecord] = useState<PilgrimRecord | null>(null);
+  const [rejectPayRecord, setRejectPayRecord] = useState<PilgrimRecord | null>(null);
+  const [rejectPayReason, setRejectPayReason] = useState("");
+  const [rejectPayError, setRejectPayError] = useState("");
+  const [confirmRegRecord, setConfirmRegRecord] = useState<{ record: PilgrimRecord; due: number; amount: number } | null>(null);
 
   useEffect(() => {
     void syncFromSupabase().catch(() => undefined);
@@ -685,17 +855,15 @@ export function AdminGlobalPilgrimsPage() {
     );
   }
 
-  async function handleValidatePayment(record: PilgrimRecord) {
+  function handleValidatePayment(record: PilgrimRecord) {
     if (!supabaseClient || !record.dpay) return;
+    setConfirmPayRecord(record);
+  }
+
+  async function confirmValidatePayment() {
+    const record = confirmPayRecord;
+    if (!supabaseClient || !record?.dpay) return;
     const opLabel = paymentModeLabel(record.dpay.mode);
-    const ok = window.confirm(
-      `Confirmez-vous avoir bien reçu ${formatMoney(record.dpay.amount || 0)} sur votre compte ${opLabel} ?\n\n`
-      + `• Pèlerin : ${record.prenom} ${record.nom} (${record.code})\n`
-      + `• Référence : ${record.dpay.ref}\n`
-      + `• Payeur : ${record.dpay.payer ? formatPhone(record.dpay.payer) : formatPhone(record.tel)}\n\n`
-      + `Cette action confirmera le paiement ET validera l’inscription.`,
-    );
-    if (!ok) return;
 
     setBusyCode(record.code);
     setNotice(null);
@@ -736,30 +904,40 @@ export function AdminGlobalPilgrimsPage() {
           item.code === record.code ? { ...item, dpay: declaration, statut: nextStatus } : item,
         ),
       );
+      setConfirmPayRecord(null);
       setNotice(
         warning
           ? { kind: "info", text: `Paiement ${opLabel} confirmé pour ${record.prenom} ${record.nom}. ${warning}` }
           : { kind: "ok", text: `Paiement ${opLabel} confirmé et inscription de ${record.prenom} ${record.nom} validée !` },
       );
     } catch (err) {
+      setConfirmPayRecord(null);
       setNotice({ kind: "error", text: getSupabaseErrorMessage(err, "Validation du paiement impossible.") });
     } finally {
       setBusyCode("");
     }
   }
 
-  async function handleRejectPayment(record: PilgrimRecord) {
+  function handleRejectPayment(record: PilgrimRecord) {
     if (!supabaseClient || !record.dpay) return;
+    setRejectPayRecord(record);
+    setRejectPayReason("");
+    setRejectPayError("");
+  }
+
+  async function submitRejectPayment(event: FormEvent) {
+    event.preventDefault();
+    const record = rejectPayRecord;
+    if (!supabaseClient || !record?.dpay) return;
     const opLabel = paymentModeLabel(record.dpay.mode);
-    const requested = window.prompt(`Motif du rejet du paiement ${opLabel} de ${record.prenom} ${record.nom} (min. 4 caractères) :`);
-    if (requested === null) return;
-    const reason = requested.trim();
+    const reason = rejectPayReason.trim();
     if (reason.length < 4) {
-      setNotice({ kind: "error", text: "Le motif du rejet doit contenir au moins 4 caractères." });
+      setRejectPayError("Le motif du rejet doit contenir au moins 4 caractères.");
       return;
     }
     setBusyCode(record.code);
     setNotice(null);
+    setRejectPayError("");
     try {
       const { error } = await supabaseClient.rpc("review_payment_declaration", {
         p_code: record.code,
@@ -773,32 +951,22 @@ export function AdminGlobalPilgrimsPage() {
           item.code === record.code ? { ...item, dpay: declaration } : item,
         ),
       );
+      setRejectPayRecord(null);
+      setRejectPayReason("");
       setNotice({ kind: "ok", text: `Paiement ${opLabel} de ${record.prenom} ${record.nom} rejeté.` });
     } catch (err) {
-      setNotice({ kind: "error", text: getSupabaseErrorMessage(err, "Rejet du paiement impossible.") });
+      setRejectPayError(getSupabaseErrorMessage(err, "Rejet du paiement impossible."));
     } finally {
       setBusyCode("");
     }
   }
 
-  async function handleValidateRegistration(record: PilgrimRecord) {
+  async function performValidateRegistration(record: PilgrimRecord, recordCashAmount?: number) {
     if (!supabaseClient) return;
     setBusyCode(record.code);
     setNotice(null);
     try {
-      const due = getDueForRecord(record);
-      const paid = paidByCode.get(record.code) || 0;
-
-      if (paid === 0 && due > 0 && user?.role === "admin") {
-        const defaultAmount = record.dpay?.status === "ok" && record.dpay.amount > 0 ? record.dpay.amount : due;
-        const ok = window.confirm(
-          `Aucun encaissement n’est encore enregistré en caisse pour ${record.prenom} ${record.nom} (${record.code}).\n\n`
-          + `• Montant attendu : ${formatMoney(due)}\n\n`
-          + `Confirmez-vous avoir bien reçu ${formatMoney(defaultAmount)} (Wave / Orange Money / Espèces) ?\n`
-          + `Cliquez OK pour enregistrer ce paiement comme reçu et valider l’inscription.`,
-        );
-        if (!ok) return;
-
+      if (recordCashAmount != null && user?.role === "admin") {
         const nowIso = new Date().toISOString();
         const mode = record.dpay?.mode || (record.paiement === "wave" || record.paiement === "orange_money" ? record.paiement : "wave");
         const ref = record.dpay?.ref || `ADMIN-${record.code}-${Date.now().toString().slice(-6)}`;
@@ -808,7 +976,7 @@ export function AdminGlobalPilgrimsPage() {
             code: record.code,
             paid_at: nowIso,
             type: "inscription",
-            montant: defaultAmount,
+            montant: recordCashAmount,
             mode,
             ref,
             note: "Paiement confirmé par l’administrateur lors de la validation.",
@@ -833,7 +1001,7 @@ export function AdminGlobalPilgrimsPage() {
               code: record.code,
               date: nowIso,
               type: "inscription",
-              montant: defaultAmount,
+              montant: recordCashAmount,
               mode,
               ref,
               by: user.nom || user.id,
@@ -853,12 +1021,26 @@ export function AdminGlobalPilgrimsPage() {
       setRecords((current) =>
         current.map((item) => (item.code === record.code ? { ...item, statut: "valide" } : item)),
       );
+      setConfirmRegRecord(null);
       setNotice({ kind: "ok", text: `Inscription de ${record.prenom} ${record.nom} validée.` });
     } catch (err) {
+      setConfirmRegRecord(null);
       setNotice({ kind: "error", text: getSupabaseErrorMessage(err, "Validation de l’inscription impossible.") });
     } finally {
       setBusyCode("");
     }
+  }
+
+  function handleValidateRegistration(record: PilgrimRecord) {
+    if (!supabaseClient) return;
+    const due = getDueForRecord(record);
+    const paid = paidByCode.get(record.code) || 0;
+    if (paid === 0 && due > 0 && user?.role === "admin") {
+      const amount = record.dpay?.status === "ok" && record.dpay.amount > 0 ? record.dpay.amount : due;
+      setConfirmRegRecord({ record, due, amount });
+      return;
+    }
+    void performValidateRegistration(record);
   }
 
   const filtered = useMemo(() => {
@@ -1072,6 +1254,86 @@ export function AdminGlobalPilgrimsPage() {
             })}
           </div>
         </section>
+      )}
+
+      {confirmPayRecord && confirmPayRecord.dpay && (
+        <ModalCard
+          eyebrow="CONFIRMATION DE PAIEMENT"
+          title={`Confirmer le paiement ${paymentModeLabel(confirmPayRecord.dpay.mode)}`}
+          variant="ok"
+          busy={busyCode === confirmPayRecord.code}
+          onClose={() => setConfirmPayRecord(null)}
+        >
+          <p className="mu">Cette action confirmera la réception du paiement et validera l’inscription.</p>
+          <div className="react-modal-summary">
+            <div><span>Pèlerin</span><b>{confirmPayRecord.prenom} {confirmPayRecord.nom} ({confirmPayRecord.code})</b></div>
+            <div><span>Montant</span><b>{formatMoney(confirmPayRecord.dpay.amount || 0)}</b></div>
+            <div><span>Référence</span><b>{confirmPayRecord.dpay.ref}</b></div>
+            <div><span>Payeur</span><b>{confirmPayRecord.dpay.payer ? formatPhone(confirmPayRecord.dpay.payer) : formatPhone(confirmPayRecord.tel)}</b></div>
+          </div>
+          <div className="react-modal-actions">
+            <button type="button" className="btn sec" disabled={busyCode === confirmPayRecord.code} onClick={() => setConfirmPayRecord(null)}>Annuler</button>
+            <button type="button" className="btn" disabled={busyCode === confirmPayRecord.code} onClick={() => void confirmValidatePayment()}>
+              {busyCode === confirmPayRecord.code ? "Validation…" : "Confirmer et valider"}
+            </button>
+          </div>
+        </ModalCard>
+      )}
+
+      {rejectPayRecord && rejectPayRecord.dpay && (
+        <ModalCard
+          eyebrow="REJET DE PAIEMENT"
+          title={`Rejeter le paiement ${paymentModeLabel(rejectPayRecord.dpay.mode)}`}
+          variant="danger"
+          busy={busyCode === rejectPayRecord.code}
+          onClose={() => { setRejectPayRecord(null); setRejectPayReason(""); setRejectPayError(""); }}
+        >
+          <p className="mu">Pèlerin : <b>{rejectPayRecord.prenom} {rejectPayRecord.nom}</b> ({rejectPayRecord.code})</p>
+          <form className="react-form" onSubmit={(e) => void submitRejectPayment(e)}>
+            <label>
+              Motif du rejet *
+              <textarea
+                rows={3}
+                autoFocus
+                required
+                value={rejectPayReason}
+                placeholder="Précisez la raison du rejet (min. 4 caractères)…"
+                onChange={(e) => { setRejectPayReason(e.target.value); setRejectPayError(""); }}
+              />
+            </label>
+            {rejectPayError && <p className="react-field-error" role="alert">{rejectPayError}</p>}
+            <div className="react-modal-actions">
+              <button type="button" className="btn sec" disabled={busyCode === rejectPayRecord.code} onClick={() => { setRejectPayRecord(null); setRejectPayReason(""); setRejectPayError(""); }}>Annuler</button>
+              <button type="submit" className="btn danger" disabled={busyCode === rejectPayRecord.code}>
+                {busyCode === rejectPayRecord.code ? "Enregistrement…" : "Confirmer le rejet"}
+              </button>
+            </div>
+          </form>
+        </ModalCard>
+      )}
+
+      {confirmRegRecord && (
+        <ModalCard
+          eyebrow="VALIDATION & ENCAISSEMENT"
+          title="Enregistrer le paiement reçu"
+          variant="primary"
+          busy={busyCode === confirmRegRecord.record.code}
+          onClose={() => setConfirmRegRecord(null)}
+        >
+          <p className="mu">Aucun encaissement n’est encore enregistré en caisse pour ce dossier.</p>
+          <div className="react-modal-summary">
+            <div><span>Pèlerin</span><b>{confirmRegRecord.record.prenom} {confirmRegRecord.record.nom} ({confirmRegRecord.record.code})</b></div>
+            <div><span>Montant attendu</span><b>{formatMoney(confirmRegRecord.due)}</b></div>
+            <div><span>Montant à encaisser</span><b>{formatMoney(confirmRegRecord.amount)}</b></div>
+          </div>
+          <p className="mu">Confirmez-vous avoir bien reçu ce montant (Wave / Orange Money / Espèces) ? L’inscription sera validée dans la foulée.</p>
+          <div className="react-modal-actions">
+            <button type="button" className="btn sec" disabled={busyCode === confirmRegRecord.record.code} onClick={() => setConfirmRegRecord(null)}>Annuler</button>
+            <button type="button" className="btn" disabled={busyCode === confirmRegRecord.record.code} onClick={() => void performValidateRegistration(confirmRegRecord.record, confirmRegRecord.amount)}>
+              {busyCode === confirmRegRecord.record.code ? "Validation…" : "Enregistrer et valider"}
+            </button>
+          </div>
+        </ModalCard>
       )}
     </div>
   );
