@@ -20,7 +20,7 @@ import {
 import { fromSupabaseRecord, toPaymentRecord, useApp, type StaffProfile } from "./AppContext";
 import { ensureCebForParish, supabaseClient } from "./supabaseClient";
 import { readDraft, writeDraft, clearDraft } from "./storage";
-import { formatAuditTitle } from "./pages/exportUtils";
+import { exportPilgrimsGroupedPdf, formatAuditTitle } from "./pages/exportUtils";
 import {
   PilgrimBadge,
   downloadBadgesBatchPdf,
@@ -3534,42 +3534,21 @@ export function AdminExportsPage() {
       return;
     }
     try {
-      const { jsPDF } = await import("jspdf");
-      const document = new jsPDF();
-      const groups = PARISHES.map((parish) => [
-        `${parish.name} — ${parish.locality}`,
-        filtered.filter((record) => record.par === parish.id).slice().sort((a, b) => a.nom.localeCompare(b.nom, "fr")),
-      ] as [string, PilgrimRecord[]]).filter(([, rows]) => rows.length > 0);
+      const eventLabel = `${pilgrimage ? PILGRIMAGES[pilgrimage as PilgrimageKey].shortName : "Tous les pèlerinages"} · ${edition || "Toutes éditions"}`;
+      const groups = PARISHES.map((parish) => ({
+        title: `Liste des inscrits — ${parish.name}`,
+        subtitle: `${parish.locality} · ${eventLabel}`,
+        records: filtered.filter((record) => record.par === parish.id),
+      })).filter((group) => group.records.length > 0);
       const unassigned = filtered.filter((record) => !PARISHES.some((parish) => parish.id === record.par));
-      if (unassigned.length) groups.push(["Paroisse non renseignée", unassigned]);
-      let firstPage = true;
-      groups.forEach(([parish, rows]) => {
-        if (!firstPage) document.addPage();
-        firstPage = false;
-        let y = 18;
-        const heading = () => {
-          document.setFont("helvetica", "bold");
-          document.setFontSize(14);
-          document.text(`Liste des inscrits · ${parish}`, 14, y);
-          y += 8;
-          document.setFont("helvetica", "normal");
-          document.setFontSize(9);
-          document.text(`${rows.length} dossier(s) · ${pilgrimage ? PILGRIMAGES[pilgrimage as PilgrimageKey].shortName : "Tous les pèlerinages"} · ${edition || "Toutes éditions"}`, 14, y);
-          y += 9;
-        };
-        heading();
-        rows.forEach((record, index) => {
-          if (y > 278) {
-            document.addPage();
-            y = 18;
-            heading();
-          }
-          const line = `${index + 1}. ${record.prenom} ${record.nom} · ${record.code} · ${formatPhone(record.tel)} · ${record.transport} · ${record.statut}`;
-          document.text(line.slice(0, 115), 14, y);
-          y += 6;
+      if (unassigned.length) {
+        groups.push({
+          title: "Liste des inscrits — Paroisse non renseignée",
+          subtitle: eventLabel,
+          records: unassigned,
         });
-      });
-      document.save(`listes-inscriptions-${new Date().toISOString().slice(0, 10)}.pdf`);
+      }
+      await exportPilgrimsGroupedPdf(groups, "listes-inscriptions");
       setNotice({ kind: "ok", text: `Listes PDF préparées pour ${filtered.length} dossier(s).` });
     } catch (error) {
       setNotice({ kind: "error", text: error instanceof Error ? `Création des listes PDF impossible : ${error.message}` : "Création des listes PDF impossible." });
