@@ -559,10 +559,15 @@ export function AdminResponsablesPage() {
 }
 
 export function AdminCebsPage() {
-  const { records } = useApp();
+  const { records, syncFromSupabase, listStaffProfiles } = useApp();
   const [cebs, setCebs] = useState<CebRecord[]>([]);
-  const [parishId, setParishId] = useState(String(PARISHES[0]?.id || 1));
-  const [nom, setNom] = useState("");
+  const [assignments, setAssignments] = useState<Array<{ user_id: string; ceb_id: number; status: string }>>([]);
+  const [profiles, setProfiles] = useState<Awaited<ReturnType<typeof listStaffProfiles>>>([]);
+  const [parishFilter, setParishFilter] = useState("");
+  const [cebSelectId, setCebSelectId] = useState("");
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
+  const [pilgrimSearch, setPilgrimSearch] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [renamingCeb, setRenamingCeb] = useState<CebRecord | null>(null);
@@ -571,40 +576,121 @@ export function AdminCebsPage() {
 
   async function loadCebs() {
     if (!supabaseClient) return;
-    const { data, error } = await supabaseClient.from("ceb").select("id,parish_id,nom,is_active").order("parish_id").order("nom");
-    if (error) throw error;
-    setCebs((data || []) as CebRecord[]);
+    const [cebRes, assignRes, profList] = await Promise.all([
+      supabaseClient.from("ceb").select("id,parish_id,nom,is_active").order("parish_id").order("nom"),
+      supabaseClient.from("ceb_responsables").select("user_id,ceb_id,status").eq("status", "active"),
+      listStaffProfiles().catch(() => []),
+    ]);
+    if (cebRes.error) throw cebRes.error;
+    setCebs((cebRes.data || []) as CebRecord[]);
+    setAssignments((assignRes.data || []) as Array<{ user_id: string; ceb_id: number; status: string }>);
+    setProfiles(profList);
   }
 
   useEffect(() => {
+    void syncFromSupabase().catch(() => undefined);
     void loadCebs().catch((err) => setNotice({ kind: "error", text: getSupabaseErrorMessage(err, "Chargement impossible.") }));
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [syncFromSupabase]);
 
-  async function addCeb(e: FormEvent) {
-    e.preventDefault();
-    if (!supabaseClient || !nom.trim()) return;
-    setBusy(true);
-    setNotice(null);
-    try {
-      const { error } = await supabaseClient.from("ceb").insert({
-        parish_id: Number(parishId),
-        nom: nom.trim(),
-        is_active: true,
-      });
-      if (error) throw error;
-      setNom("");
-      await loadCebs();
-      setNotice({ kind: "ok", text: "CEB ajoutée." });
-    } catch (err) {
-      setNotice({ kind: "error", text: getSupabaseErrorMessage(err, "Ajout de la CEB impossible.") });
-    } finally {
-      setBusy(false);
+  const pilgrimsByCebId = useMemo(() => {
+    const map = new Map<number, PilgrimRecord[]>();
+    const byParishAndName = new Map<string, number>();
+    cebs.forEach((c) => {
+      byParishAndName.set(`${c.parish_id}:${c.nom.trim().toLowerCase()}`, c.id);
+    });
+    records.forEach((r) => {
+      const targetId = r.cebId || byParishAndName.get(`${r.par}:${(r.ceb || "").trim().toLowerCase()}`);
+      if (!targetId) return;
+      const list = map.get(targetId) || [];
+      list.push(r);
+      map.set(targetId, list);
+    });
+    return map;
+  }, [records, cebs]);
+
+  const responsablesByCebId = useMemo(() => {
+    const map = new Map<number, string[]>();
+    assignments.forEach((a) => {
+      const prof = profiles.find((p) => p.user_id === a.user_id);
+      const label = prof?.display_name || [prof?.prenom, prof?.nom].filter(Boolean).join(" ") || prof?.email || "Responsable";
+      const list = map.get(a.ceb_id) || [];
+      if (!list.includes(label)) list.push(label);
+      map.set(a.ceb_id, list);
+    });
+    return map;
+  }, [assignments, profiles]);
+
+  const cebsForParishDropdown = useMemo(() => {
+    if (!parishFilter) return cebs;
+    return cebs.filter((c) => String(c.parish_id) === parishFilter);
+  }, [cebs, parishFilter]);
+
+  const filteredCebs = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return cebs.filter((c) => {
+      if (parishFilter && String(c.parish_id) !== parishFilter) return false;
+      if (cebSelectId && String(c.id) !== cebSelectId) return false;
+      if (statusFilter === "active" && !c.is_active) return false;
+      if (statusFilter === "inactive" && c.is_active) return false;
+      if (q) {
+        const parish = PARISHES.find((p) => p.id === c.parish_id);
+        const haystack = `${c.nom} ${parish?.name || ""} ${parish?.locality || ""} ${parish?.deanery || ""}`.toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [cebs, parishFilter, cebSelectId, statusFilter, search]);
+
+  const selectedCeb = useMemo(
+    () => (cebSelectId ? cebs.find((c) => String(c.id) === cebSelectId) || null : null),
+    [cebs, cebSelectId],
+  );
+
+  const selectedCebPilgrims = useMemo(() => {
+    if (!selectedCeb) return [];
+    const list = pilgrimsByCebId.get(selectedCeb.id) || [];
+    const q = pilgrimSearch.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter((r) =>
+      `${r.prenom} ${r.nom} ${r.code} ${r.tel} ${r.dpay?.ref || ""}`.toLowerCase().includes(q),
+    );
+  }, [selectedCeb, pilgrimsByCebId, pilgrimSearch]);
+
+  const selectedCebStats = useMemo(() => {
+    if (!selectedCeb) return { total: 0, validated: 0, pending: 0, paid: 0 };
+    const all = pilgrimsByCebId.get(selectedCeb.id) || [];
+    return {
+      total: all.length,
+      validated: all.filter((r) => r.statut === "valide" || r.statut === "validee").length,
+      pending: all.filter((r) => ["en_attente", "soumis", "a_corriger", "verifie_ceb"].includes(r.statut)).length,
+      paid: all.filter((r) => r.dpay?.status === "ok" || r.dpay?.status === "auto").length,
+    };
+  }, [selectedCeb, pilgrimsByCebId]);
+
+  function selectParish(nextParish: string) {
+    setParishFilter(nextParish);
+    if (cebSelectId && nextParish) {
+      const stillMatches = cebs.some((c) => String(c.id) === cebSelectId && String(c.parish_id) === nextParish);
+      if (!stillMatches) {
+        setCebSelectId("");
+        setPilgrimSearch("");
+      }
     }
+  }
+
+  function resetFilters() {
+    setParishFilter("");
+    setCebSelectId("");
+    setSearch("");
+    setStatusFilter("all");
+    setPilgrimSearch("");
   }
 
   async function toggleCeb(ceb: CebRecord) {
     if (!supabaseClient) return;
     setBusy(true);
+    setNotice(null);
     try {
       const { error } = await supabaseClient.from("ceb").update({ is_active: !ceb.is_active }).eq("id", ceb.id);
       if (error) throw error;
@@ -658,50 +744,198 @@ export function AdminCebsPage() {
     }
   }
 
+  const hasFilters = Boolean(parishFilter || cebSelectId || search.trim() || statusFilter !== "all");
+
   return (
     <div className="react-page react-content">
       <div className="react-page-title">
         <span className="react-eyebrow">COMMUNAUTÉS ECCLÉSIALES DE BASE</span>
-        <h1>Gestion des CEB ({cebs.length})</h1>
+        <h1>Recherche par paroisse et CEB</h1>
+        <p className="mu">Les CEB sont enregistrées directement par les pèlerins et responsables. Choisissez une paroisse puis une CEB pour consulter les inscrits.</p>
       </div>
       {notice && <div className={`react-notice ${notice.kind}`}>{notice.text}</div>}
 
       <section className="react-card">
-        <h2>Ajouter une CEB</h2>
-        <form className="react-form" onSubmit={(e) => void addCeb(e)}>
+        <div className="react-admin-row" style={{ marginBottom: "0.75rem", padding: 0, border: 0 }}>
+          <h2 style={{ margin: 0 }}>Rechercher une paroisse et une CEB</h2>
+          {hasFilters && (
+            <button type="button" className="btn sm sec" onClick={resetFilters}>Réinitialiser</button>
+          )}
+        </div>
+        <div className="react-form">
           <div className="react-form-row">
-            <label>Paroisse *
-              <select value={parishId} onChange={(e) => setParishId(e.target.value)}>
-                {PARISHES.map((p) => <option key={p.id} value={p.id}>{p.name} — {p.locality}</option>)}
+            <label>Paroisse
+              <select value={parishFilter} onChange={(e) => selectParish(e.target.value)}>
+                <option value="">Toutes les paroisses</option>
+                {PARISHES.map((p) => (
+                  <option key={p.id} value={p.id}>{p.name} — {p.locality}</option>
+                ))}
               </select>
             </label>
-            <label>Nom de la CEB *<input required value={nom} onChange={(e) => setNom(e.target.value)} placeholder="Ex : Saint Michel" /></label>
+            <label>CEB
+              <select
+                value={cebSelectId}
+                onChange={(e) => {
+                  setCebSelectId(e.target.value);
+                  setPilgrimSearch("");
+                }}
+              >
+                <option value="">Toutes les CEB ({cebsForParishDropdown.length})</option>
+                {cebsForParishDropdown.map((c) => {
+                  const count = (pilgrimsByCebId.get(c.id) || []).length;
+                  const parishName = PARISHES.find((p) => p.id === c.parish_id)?.name || "";
+                  return (
+                    <option key={c.id} value={c.id}>
+                      {c.nom}{parishFilter ? "" : ` · ${parishName}`} ({count})
+                    </option>
+                  );
+                })}
+              </select>
+            </label>
           </div>
-          <button className="btn" disabled={busy}>Ajouter la CEB</button>
-        </form>
+          <div className="react-form-row">
+            <label>Recherche rapide
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Nom de la CEB, paroisse ou localité…"
+              />
+            </label>
+            <label>Statut de la CEB
+              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as "all" | "active" | "inactive")}>
+                <option value="all">Toutes ({cebs.length})</option>
+                <option value="active">Actives ({cebs.filter((c) => c.is_active).length})</option>
+                <option value="inactive">Désactivées ({cebs.filter((c) => !c.is_active).length})</option>
+              </select>
+            </label>
+          </div>
+        </div>
       </section>
 
+      {selectedCeb && (
+        <section className="react-card react-ceb-detail">
+          <div className="react-admin-row" style={{ flexWrap: "wrap", gap: "0.75rem", padding: 0, border: 0 }}>
+            <div>
+              <span className="react-eyebrow">
+                {PARISHES.find((p) => p.id === selectedCeb.parish_id)?.name || `Paroisse #${selectedCeb.parish_id}`}
+                {" · "}
+                {PARISHES.find((p) => p.id === selectedCeb.parish_id)?.locality || ""}
+              </span>
+              <h2 style={{ margin: "4px 0 2px" }}>Inscrits de la CEB « {selectedCeb.nom} »</h2>
+              <p className="mu" style={{ margin: 0 }}>
+                Responsable(s) : {(responsablesByCebId.get(selectedCeb.id) || []).join(", ") || "Aucun responsable assigné"}
+              </p>
+            </div>
+            <div className="react-row-actions">
+              <button
+                type="button"
+                className="btn sm sec"
+                disabled={!selectedCebPilgrims.length}
+                onClick={() => void exportPilgrimsPdf(selectedCebPilgrims, `Inscrits — CEB ${selectedCeb.nom}`, `ceb-${selectedCeb.nom.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`)}
+              >
+                Export PDF
+              </button>
+              <button
+                type="button"
+                className="btn sm sec"
+                disabled={!selectedCebPilgrims.length}
+                onClick={() => void exportPilgrimsExcel(selectedCebPilgrims, `ceb-${selectedCeb.nom.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`, selectedCeb.nom)}
+              >
+                Export Excel
+              </button>
+              <button
+                type="button"
+                className="btn sm sec"
+                disabled={!selectedCebPilgrims.length}
+                onClick={() => exportPilgrimsCsv(selectedCebPilgrims, `ceb-${selectedCeb.nom.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`)}
+              >
+                Export CSV
+              </button>
+              <button type="button" className="btn sm sec" onClick={() => { setCebSelectId(""); setPilgrimSearch(""); }}>
+                Fermer
+              </button>
+            </div>
+          </div>
+
+          <div className="react-ceb-stats">
+            <div className="react-kpi"><span>Total inscrits</span><b>{selectedCebStats.total}</b></div>
+            <div className="react-kpi"><span>Validés</span><b>{selectedCebStats.validated}</b></div>
+            <div className="react-kpi"><span>En attente</span><b>{selectedCebStats.pending}</b></div>
+            <div className="react-kpi"><span>Paiements confirmés</span><b>{selectedCebStats.paid}</b></div>
+          </div>
+
+          <div className="react-form" style={{ marginBottom: "0.75rem" }}>
+            <input
+              value={pilgrimSearch}
+              onChange={(e) => setPilgrimSearch(e.target.value)}
+              placeholder="Filtrer les inscrits par nom, prénom, code, téléphone ou référence…"
+            />
+          </div>
+
+          <div className="react-list">
+            {selectedCebPilgrims.map((r) => (
+              <div className="react-admin-row" key={r.code} style={{ flexWrap: "wrap", gap: "0.5rem" }}>
+                <div style={{ flex: "1 1 240px", minWidth: 0 }}>
+                  <b>{r.prenom} {r.nom}</b> <span className="mu">· {r.code}</span>
+                  <p className="mu" style={{ margin: "2px 0 0" }}>
+                    Tél : {formatPhone(r.tel)} · Paiement : {paymentModeLabel(r.dpay?.mode || r.paiement)} ({paymentStatusLabel(r.dpay?.status)})
+                    {r.dpay?.ref ? ` · Réf : ${r.dpay.ref}` : ""}
+                  </p>
+                </div>
+                <span className="react-badge">{canonicalPilgrimStatus(r.statut)}</span>
+              </div>
+            ))}
+            {!selectedCebPilgrims.length && (
+              <p className="mu">
+                {selectedCebStats.total > 0
+                  ? "Aucun inscrit ne correspond à votre recherche."
+                  : "Aucun pèlerin inscrit dans cette CEB pour le moment."}
+              </p>
+            )}
+          </div>
+        </section>
+      )}
+
       <section className="react-card">
-        <h2>Liste des CEB</h2>
+        <h2>Liste des CEB ({filteredCebs.length})</h2>
         <div className="react-list">
-          {cebs.map((c) => {
-            const count = records.filter((r) => r.cebId === c.id).length;
-            const parishName = PARISHES.find((p) => p.id === c.parish_id)?.name || `Paroisse #${c.parish_id}`;
+          {filteredCebs.map((c) => {
+            const count = (pilgrimsByCebId.get(c.id) || []).length;
+            const parish = PARISHES.find((p) => p.id === c.parish_id);
+            const parishName = parish ? `${parish.name} — ${parish.locality}` : `Paroisse #${c.parish_id}`;
+            const respList = responsablesByCebId.get(c.id) || [];
+            const isSelected = String(c.id) === cebSelectId;
             return (
-              <div className="react-admin-row" key={c.id} style={{ flexWrap: "wrap", gap: "0.5rem" }}>
-                <div style={{ flex: "1 1 200px", minWidth: 0 }}>
+              <div className={`react-admin-row react-ceb-row${isSelected ? " selected" : ""}`} key={c.id} style={{ flexWrap: "wrap", gap: "0.5rem" }}>
+                <div style={{ flex: "1 1 220px", minWidth: 0 }}>
                   <b>{c.nom}</b> <span className="mu">· {parishName}</span>
-                  <p className="mu">{count} pèlerin(s) inscrit(s) · {c.is_active ? "Active" : "Désactivée"}</p>
+                  <p className="mu" style={{ margin: "2px 0 0" }}>
+                    {count} pèlerin(s) inscrit(s) · {c.is_active ? "Active" : "Désactivée"}
+                    {respList.length > 0 ? ` · Responsable(s) : ${respList.join(", ")}` : " · Aucun responsable"}
+                  </p>
                 </div>
                 <div className="react-row-actions">
-                  <button className="btn sm sec" disabled={busy} onClick={() => openRenameModal(c)}>Renommer</button>
-                  <button className="btn sm sec" disabled={busy} onClick={() => void toggleCeb(c)}>
+                  <button
+                    type="button"
+                    className={`btn sm${isSelected ? "" : " sec"}`}
+                    onClick={() => {
+                      setCebSelectId(String(c.id));
+                      setPilgrimSearch("");
+                    }}
+                  >
+                    {isSelected ? "Liste affichée" : `Voir les inscrits (${count})`}
+                  </button>
+                  <button type="button" className="btn sm sec" disabled={busy} onClick={() => openRenameModal(c)}>Renommer</button>
+                  <button type="button" className="btn sm sec" disabled={busy} onClick={() => void toggleCeb(c)}>
                     {c.is_active ? "Désactiver" : "Activer"}
                   </button>
                 </div>
               </div>
             );
           })}
+          {!filteredCebs.length && (
+            <p className="mu">Aucune CEB ne correspond à votre recherche.</p>
+          )}
         </div>
       </section>
 

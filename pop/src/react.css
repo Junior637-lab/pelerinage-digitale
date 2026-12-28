@@ -2449,3 +2449,22 @@ main.react-main {
   margin: 4px 0 0;
 }
 
+/* Gestion des CEB : recherche paroisse/CEB et liste des inscrits */
+.react-ceb-detail {
+  border-top: 3px solid var(--pr) !important;
+}
+.react-ceb-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin: 14px 0;
+}
+.react-ceb-row.selected {
+  padding-left: 12px;
+  padding-right: 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--pr) 8%, var(--card));
+  border-color: color-mix(in srgb, var(--pr) 32%, var(--bd));
+}
+
+
