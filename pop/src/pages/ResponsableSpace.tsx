@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useApp } from "../AppContext";
 import {
@@ -57,7 +57,7 @@ export function ResponsableActivationPage() {
         setNotice({ kind: "info", text: "Votre demande est toujours en attente d’approbation par l’administrateur." });
       }
     } catch (err) {
-      setNotice({ kind: "error", text: err instanceof Error ? err.message : "Vérification impossible." });
+      setNotice({ kind: "error", text: getSupabaseErrorMessage(err, "Vérification impossible.") });
     } finally {
       setBusy(false);
     }
@@ -176,35 +176,173 @@ export function ResponsableDashboardPage() {
   );
 }
 
+function RespModalCard({
+  eyebrow,
+  title,
+  variant = "primary",
+  busy = false,
+  wide = false,
+  onClose,
+  children,
+}: {
+  eyebrow: string;
+  title: string;
+  variant?: "primary" | "ok" | "danger";
+  busy?: boolean;
+  wide?: boolean;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !busy) onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [busy, onClose]);
+
+  const titleId = `resp-modal-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+  return (
+    <div
+      className="react-modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+      onClick={(event) => {
+        if (event.target === event.currentTarget && !busy) onClose();
+      }}
+    >
+      <div className={`react-modal react-modal--${variant}${wide ? " react-modal--wide" : ""}`}>
+        <div className="react-modal-head">
+          <div>
+            <span className="react-eyebrow">{eyebrow}</span>
+            <h2 id={titleId}>{title}</h2>
+          </div>
+          <button
+            type="button"
+            className="react-modal-close"
+            aria-label="Fermer"
+            disabled={busy}
+            onClick={onClose}
+          >
+            ✕
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function statusTone(label: string): "ok" | "ko" | "wa" | "info" {
+  if (label === "Validée") return "ok";
+  if (label === "Rejetée" || label === "Annulée") return "ko";
+  if (label === "Vérifiée CEB") return "info";
+  return "wa";
+}
+
+function paymentStatusInfo(record: PilgrimRecord): { label: string; tone: "ok" | "ko" | "wa" | "muted" } {
+  if (!record.dpay) return { label: "Non déclaré", tone: "muted" };
+  if (record.dpay.status === "ok" || record.dpay.status === "auto") return { label: "Confirmé", tone: "ok" };
+  if (record.dpay.status === "rej") return { label: "Rejeté", tone: "ko" };
+  return { label: "À vérifier", tone: "wa" };
+}
+
+function paymentModeText(record: PilgrimRecord): string {
+  const mode = record.dpay?.mode || record.paiement;
+  if (mode === "wave") return "Wave";
+  if (mode === "orange_money") return "Orange Money";
+  if (mode === "especes") return "Espèces";
+  return mode || "—";
+}
+
 export function ResponsablePilgrimsPage() {
   const { syncFromSupabase } = useApp();
   const { cebRecords, cebLabel } = useMyCebRecords();
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
-  const [selected, setSelected] = useState<PilgrimRecord | null>(null);
+  const [quickFilter, setQuickFilter] = useState<"all" | "pay_pending" | "En attente" | "Validée" | "À corriger" | "Rejetée">("all");
+  const [payFilter, setPayFilter] = useState<"all" | "wave" | "orange_money" | "none">("all");
+  const [selectedCode, setSelectedCode] = useState<string | null>(null);
   const [editing, setEditing] = useState<PilgrimRecord | null>(null);
   const [editFields, setEditFields] = useState({ nom: "", prenom: "", tel: "", transport: "bus" as "bus" | "bateau", groupe: "" });
   const [reason, setReason] = useState("");
+  const [modalError, setModalError] = useState("");
+  const [editError, setEditError] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
+  const selected = useMemo(
+    () => (selectedCode ? cebRecords.find((r) => r.code === selectedCode) || null : null),
+    [cebRecords, selectedCode],
+  );
+
+  const stats = useMemo(() => {
+    const total = cebRecords.length;
+    const payPending = cebRecords.filter((r) => r.dpay?.status === "pend").length;
+    const waiting = cebRecords.filter((r) => canonicalPilgrimStatus(r.statut) === "En attente").length;
+    const validated = cebRecords.filter((r) => canonicalPilgrimStatus(r.statut) === "Validée").length;
+    const toFix = cebRecords.filter((r) => canonicalPilgrimStatus(r.statut) === "À corriger").length;
+    const rejected = cebRecords.filter((r) => canonicalPilgrimStatus(r.statut) === "Rejetée").length;
+    const confirmedAmount = cebRecords
+      .filter((r) => r.dpay?.status === "ok" || r.dpay?.status === "auto")
+      .reduce((sum, r) => sum + (r.dpay?.amount || 0), 0);
+    return { total, payPending, waiting, validated, toFix, rejected, confirmedAmount };
+  }, [cebRecords]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return cebRecords.filter((r) => {
-      if (statusFilter && canonicalPilgrimStatus(r.statut) !== statusFilter) return false;
-      if (q && !`${r.nom} ${r.prenom} ${r.code} ${r.tel}`.toLowerCase().includes(q)) return false;
-      return true;
-    });
-  }, [cebRecords, search, statusFilter]);
+    return cebRecords
+      .filter((r) => {
+        const statusLabel = canonicalPilgrimStatus(r.statut);
+        if (quickFilter === "pay_pending" && r.dpay?.status !== "pend") return false;
+        if (quickFilter !== "all" && quickFilter !== "pay_pending" && statusLabel !== quickFilter) return false;
+        if (payFilter === "wave" && r.dpay?.mode !== "wave" && r.paiement !== "wave") return false;
+        if (payFilter === "orange_money" && r.dpay?.mode !== "orange_money" && r.paiement !== "orange_money") return false;
+        if (payFilter === "none" && r.dpay) return false;
+        if (q && !`${r.nom} ${r.prenom} ${r.code} ${r.tel} ${r.dpay?.ref || ""}`.toLowerCase().includes(q)) return false;
+        return true;
+      })
+      .slice()
+      .sort((a, b) => {
+        const byNom = (a.nom || "").localeCompare(b.nom || "", "fr", { sensitivity: "base" });
+        if (byNom !== 0) return byNom;
+        return (a.prenom || "").localeCompare(b.prenom || "", "fr", { sensitivity: "base" });
+      });
+  }, [cebRecords, search, quickFilter, payFilter]);
+
+  function openDetail(r: PilgrimRecord) {
+    setSelectedCode(r.code);
+    setReason("");
+    setModalError("");
+  }
+
+  function closeDetail() {
+    setSelectedCode(null);
+    setReason("");
+    setModalError("");
+  }
+
+  function openEdit(r: PilgrimRecord) {
+    setEditing(r);
+    setEditFields({ nom: r.nom, prenom: r.prenom, tel: r.tel, transport: r.transport, groupe: r.groupe || "" });
+    setEditError("");
+  }
+
+  function resetFilters() {
+    setSearch("");
+    setQuickFilter("all");
+    setPayFilter("all");
+  }
 
   async function handlePaymentDecision(code: string, decision: "ok" | "rej") {
     if (!supabaseClient) return;
     if (decision === "rej" && reason.trim().length < 4) {
-      setNotice({ kind: "error", text: "Indiquez le motif du rejet du paiement (min. 4 caractères)." });
+      setModalError("Indiquez le motif du rejet du paiement (min. 4 caractères).");
       return;
     }
     setBusy(true);
     setNotice(null);
+    setModalError("");
     try {
       const { error } = await supabaseClient.rpc("review_payment_declaration", {
         p_code: code,
@@ -214,9 +352,14 @@ export function ResponsablePilgrimsPage() {
       if (error) throw error;
       await syncFromSupabase();
       setReason("");
-      setNotice({ kind: "ok", text: decision === "ok" ? "Paiement Wave/OM confirmé comme reçu. Vous pouvez maintenant valider l’inscription." : "Paiement rejeté." });
+      setNotice({
+        kind: "ok",
+        text: decision === "ok"
+          ? "Paiement confirmé comme reçu. Vous pouvez maintenant valider l’inscription."
+          : "Paiement rejeté et motif enregistré.",
+      });
     } catch (err) {
-      setNotice({ kind: "error", text: getSupabaseErrorMessage(err, "Action sur le paiement impossible.") });
+      setModalError(getSupabaseErrorMessage(err, "Action sur le paiement impossible."));
     } finally {
       setBusy(false);
     }
@@ -225,11 +368,12 @@ export function ResponsablePilgrimsPage() {
   async function handleStatusTransition(code: string, status: "valide" | "refuse" | "a_corriger") {
     if (!supabaseClient) return;
     if ((status === "refuse" || status === "a_corriger") && reason.trim().length < 5) {
-      setNotice({ kind: "error", text: "Saisissez un motif clair (min. 5 caractères) avant de rejeter ou demander une correction." });
+      setModalError("Saisissez un motif clair (min. 5 caractères) avant de rejeter ou demander une correction.");
       return;
     }
     setBusy(true);
     setNotice(null);
+    setModalError("");
     try {
       const { error } = await supabaseClient.rpc("transition_pilgrim_status", {
         p_code: code,
@@ -238,14 +382,17 @@ export function ResponsablePilgrimsPage() {
       });
       if (error) throw error;
       await syncFromSupabase();
-      setReason("");
-      setSelected(null);
+      closeDetail();
       setNotice({
         kind: "ok",
-        text: status === "valide" ? "Inscription validée avec succès." : status === "refuse" ? "Inscription rejetée." : "Demande de correction envoyée au pèlerin.",
+        text: status === "valide"
+          ? "Inscription validée avec succès."
+          : status === "refuse"
+            ? "Inscription rejetée."
+            : "Demande de correction envoyée au pèlerin.",
       });
     } catch (err) {
-      setNotice({ kind: "error", text: getSupabaseErrorMessage(err, "Mise à jour du statut impossible.") });
+      setModalError(getSupabaseErrorMessage(err, "Mise à jour du statut impossible."));
     } finally {
       setBusy(false);
     }
@@ -256,6 +403,7 @@ export function ResponsablePilgrimsPage() {
     if (!supabaseClient || !editing) return;
     setBusy(true);
     setNotice(null);
+    setEditError("");
     try {
       const { error } = await supabaseClient.rpc("update_pilgrim_by_ceb", {
         p_code: editing.code,
@@ -266,119 +414,271 @@ export function ResponsablePilgrimsPage() {
       setEditing(null);
       setNotice({ kind: "ok", text: "Informations du pèlerin mises à jour." });
     } catch (err) {
-      setNotice({ kind: "error", text: err instanceof Error ? err.message : "Modification impossible." });
+      setEditError(getSupabaseErrorMessage(err, "Modification impossible."));
     } finally {
       setBusy(false);
     }
   }
 
+  const hasFilters = Boolean(search.trim() || quickFilter !== "all" || payFilter !== "all");
+  const filterTabs: Array<{ id: typeof quickFilter; label: string; count: number }> = [
+    { id: "all", label: "Tous", count: stats.total },
+    { id: "pay_pending", label: "Paiements à vérifier", count: stats.payPending },
+    { id: "En attente", label: "En attente", count: stats.waiting },
+    { id: "Validée", label: "Validées", count: stats.validated },
+    { id: "À corriger", label: "À corriger", count: stats.toFix },
+    { id: "Rejetée", label: "Rejetées", count: stats.rejected },
+  ];
+
   return (
     <div className="react-page react-content">
-      <div className="react-page-title">
-        <span className="react-eyebrow">GESTION DES PÈLERINS · {cebLabel}</span>
-        <h1>Pèlerins inscrits dans ma CEB</h1>
-        <p className="mu">Vérifiez les paiements Wave / Orange Money reçus puis validez les inscriptions de votre communauté.</p>
+      <div className="react-page-title react-resp-header">
+        <div>
+          <span className="react-eyebrow">GESTION DES PÈLERINS · {cebLabel}</span>
+          <h1>Pèlerins et paiements</h1>
+          <p className="mu">Contrôlez les paiements Wave / Orange Money reçus puis validez les inscriptions de votre communauté.</p>
+        </div>
+        <div className="react-row-actions">
+          <Link className="btn sec sm" to="/responsable/exports">Exporter la liste</Link>
+        </div>
       </div>
 
       {notice && <div className={`react-notice ${notice.kind}`}>{notice.text}</div>}
 
-      <section className="react-card">
-        <div className="react-form-row">
-          <label>Rechercher (nom, prénom, code, tél.)
-            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Rechercher un pèlerin…" />
-          </label>
-          <label>Filtrer par statut
-            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-              <option value="">Tous les statuts</option>
-              <option value="En attente">En attente</option>
-              <option value="À corriger">À corriger</option>
-              <option value="Validée">Validée</option>
-              <option value="Rejetée">Rejetée</option>
-              <option value="Annulée">Annulée</option>
-            </select>
-          </label>
+      <div className="react-resp-kpis">
+        <div className="react-kpi">
+          <span>Total pèlerins</span>
+          <b>{stats.total}</b>
+        </div>
+        <div className={`react-kpi${stats.payPending > 0 ? " react-kpi--attention" : ""}`}>
+          <span>Paiements à vérifier</span>
+          <b>{stats.payPending}</b>
+        </div>
+        <div className="react-kpi">
+          <span>Inscriptions validées</span>
+          <b>{stats.validated}</b>
+        </div>
+        <div className="react-kpi">
+          <span>Montant confirmé</span>
+          <b className="react-kpi-money">{formatMoney(stats.confirmedAmount)}</b>
+        </div>
+      </div>
+
+      <section className="react-card react-resp-panel">
+        <div className="react-resp-tabs" role="tablist" aria-label="Filtrer par état">
+          {filterTabs.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={quickFilter === tab.id}
+              className={`react-resp-tab${quickFilter === tab.id ? " active" : ""}${tab.id === "pay_pending" && tab.count > 0 ? " alert" : ""}`}
+              onClick={() => setQuickFilter(tab.id)}
+            >
+              <span>{tab.label}</span>
+              <b>{tab.count}</b>
+            </button>
+          ))}
         </div>
 
-        <div className="react-list" style={{ marginTop: "1rem" }}>
-          {filtered.map((r) => (
-            <div className="react-admin-row" key={r.code} style={{ flexWrap: "wrap", gap: "0.75rem" }}>
-              <div style={{ flex: "1 1 220px", minWidth: 0 }}>
-                <b>{r.prenom} {r.nom}</b> <span className="mu">({r.code})</span>
-                <p className="mu">Tél : {formatPhone(r.tel)} · {r.transport} · Inscrit le {new Date(r.at).toLocaleDateString("fr-FR")}</p>
-                <p className="mu">
-                  Paiement : {r.dpay ? `${r.dpay.mode === "wave" ? "Wave" : "Orange Money"} · Réf ${r.dpay.ref} · ${formatMoney(r.dpay.amount)} · ` : "Non déclaré"}
-                  {r.dpay && <b>{r.dpay.status === "ok" ? "Reçu/Confirmé" : r.dpay.status === "rej" ? "Rejeté" : "En attente de confirmation"}</b>}
-                </p>
-              </div>
-              <div className="react-row-actions">
-                <span className="react-badge">{canonicalPilgrimStatus(r.statut)}</span>
-                <button className="btn sm sec" type="button" onClick={() => setSelected(r)}>Détails & Validation</button>
-                <button className="btn sm sec" type="button" onClick={() => {
-                  setEditing(r);
-                  setEditFields({ nom: r.nom, prenom: r.prenom, tel: r.tel, transport: r.transport, groupe: r.groupe || "" });
-                }}>Modifier</button>
-              </div>
-            </div>
-          ))}
-          {!filtered.length && <p className="mu">Aucun pèlerin trouvé dans votre CEB.</p>}
+        <div className="react-resp-toolbar">
+          <input
+            className="react-resp-search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Rechercher par nom, prénom, code, téléphone ou référence…"
+          />
+          <select value={payFilter} onChange={(e) => setPayFilter(e.target.value as typeof payFilter)} aria-label="Filtrer par mode de paiement">
+            <option value="all">Tous les paiements</option>
+            <option value="wave">Wave</option>
+            <option value="orange_money">Orange Money</option>
+            <option value="none">Sans déclaration</option>
+          </select>
+          {hasFilters && (
+            <button type="button" className="btn sm sec" onClick={resetFilters}>Réinitialiser</button>
+          )}
         </div>
+
+        <div className="react-resp-meta">
+          <span><b>{filtered.length}</b> dossier(s) affiché(s) sur {cebRecords.length}</span>
+          <span className="mu">Tri alphabétique par nom</span>
+        </div>
+
+        {filtered.length > 0 ? (
+          <div className="react-resp-table-wrap">
+            <table className="react-resp-table">
+              <thead>
+                <tr>
+                  <th>Pèlerin</th>
+                  <th>Contact & transport</th>
+                  <th>Paiement</th>
+                  <th>Statut</th>
+                  <th className="align-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((r) => {
+                  const statusLabel = canonicalPilgrimStatus(r.statut);
+                  const payInfo = paymentStatusInfo(r);
+                  const registeredDate = r.at && !Number.isNaN(new Date(r.at).getTime())
+                    ? new Date(r.at).toLocaleDateString("fr-FR")
+                    : "—";
+                  return (
+                    <tr key={r.code}>
+                      <td data-label="Pèlerin">
+                        <div className="react-resp-person">
+                          <b>{(r.nom || "").toUpperCase()} {r.prenom}</b>
+                          <small>{r.code} · {registeredDate}</small>
+                        </div>
+                      </td>
+                      <td data-label="Contact & transport">
+                        <div className="react-resp-person">
+                          <span>{formatPhone(r.tel)}</span>
+                          <small>{r.transport === "bateau" ? "Bateau" : "Bus"}{r.groupe ? ` · ${r.groupe}` : ""}</small>
+                        </div>
+                      </td>
+                      <td data-label="Paiement">
+                        <div className="react-resp-paycell">
+                          <div className="react-resp-paytop">
+                            <span className="react-resp-paymode">{paymentModeText(r)}</span>
+                            <span className={`react-pill react-pill--${payInfo.tone}`}>{payInfo.label}</span>
+                          </div>
+                          {r.dpay ? (
+                            <small>{formatMoney(r.dpay.amount)} · Réf. {r.dpay.ref}</small>
+                          ) : (
+                            <small>Aucune référence transmise</small>
+                          )}
+                        </div>
+                      </td>
+                      <td data-label="Statut">
+                        <span className={`react-pill react-pill--${statusTone(statusLabel)}`}>{statusLabel}</span>
+                      </td>
+                      <td data-label="Actions" className="align-right">
+                        <div className="react-resp-row-actions">
+                          <button className={`btn sm${r.dpay?.status === "pend" ? "" : " sec"}`} type="button" onClick={() => openDetail(r)}>
+                            {r.dpay?.status === "pend" ? "Vérifier" : "Gérer"}
+                          </button>
+                          <button className="btn sm sec" type="button" onClick={() => openEdit(r)}>Modifier</button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="react-resp-empty">
+            <b>Aucun dossier trouvé</b>
+            <p className="mu">
+              {hasFilters
+                ? "Essayez de modifier vos filtres ou votre recherche."
+                : "Aucun pèlerin n’est encore inscrit dans votre CEB."}
+            </p>
+            {hasFilters && (
+              <button type="button" className="btn sm sec" onClick={resetFilters}>Effacer les filtres</button>
+            )}
+          </div>
+        )}
       </section>
 
       {selected && (
-        <section className="react-card">
-          <h2>Dossier : {selected.prenom} {selected.nom} ({selected.code})</h2>
-          <div className="react-grid-2">
-            <div>
-              <p><b>Date de naissance :</b> {selected.dob}</p>
-              <p><b>Téléphone :</b> {formatPhone(selected.tel)}</p>
-              <p><b>Pièce d’identité :</b> {[selected.piece, selected.piecen].filter(Boolean).join(" ") || "—"}</p>
-              <p><b>Contact urgence :</b> {selected.cu || "—"} {selected.cutel ? `(${formatPhone(selected.cutel)})` : ""}</p>
+        <RespModalCard
+          eyebrow={`DOSSIER · ${selected.code}`}
+          title={`${(selected.nom || "").toUpperCase()} ${selected.prenom}`}
+          variant={statusTone(canonicalPilgrimStatus(selected.statut)) === "ok" ? "ok" : statusTone(canonicalPilgrimStatus(selected.statut)) === "ko" ? "danger" : "primary"}
+          busy={busy}
+          wide
+          onClose={closeDetail}
+        >
+          <div className="react-resp-modal-badges">
+            <span className={`react-pill react-pill--${statusTone(canonicalPilgrimStatus(selected.statut))}`}>
+              Inscription : {canonicalPilgrimStatus(selected.statut)}
+            </span>
+            <span className={`react-pill react-pill--${paymentStatusInfo(selected).tone}`}>
+              Paiement : {paymentStatusInfo(selected).label}
+            </span>
+          </div>
+
+          <div className="react-resp-modal-grid">
+            <div className="react-modal-summary">
+              <span className="react-resp-box-title">Informations du pèlerin</span>
+              <div><span>Téléphone</span><b>{formatPhone(selected.tel)}</b></div>
+              <div><span>Naissance</span><b>{selected.dob || "—"}</b></div>
+              <div><span>Transport</span><b>{selected.transport === "bateau" ? "Bateau" : "Bus"}</b></div>
+              <div><span>Pièce d’identité</span><b>{[selected.piece, selected.piecen].filter(Boolean).join(" ") || "—"}</b></div>
+              <div><span>Urgence</span><b>{selected.cu || "—"}{selected.cutel ? ` (${formatPhone(selected.cutel)})` : ""}</b></div>
             </div>
-            <div>
-              <p><b>Statut inscription :</b> {canonicalPilgrimStatus(selected.statut)}</p>
-              <p><b>Paiement déclaré :</b> {selected.dpay ? `${selected.dpay.mode === "wave" ? "Wave" : "Orange Money"} · ${selected.dpay.ref} · ${formatMoney(selected.dpay.amount)}` : "Aucun"}</p>
+
+            <div className="react-modal-summary">
+              <span className="react-resp-box-title">Déclaration de paiement</span>
+              <div><span>Mode</span><b>{paymentModeText(selected)}</b></div>
+              {selected.dpay ? (
+                <>
+                  <div><span>Montant</span><b>{formatMoney(selected.dpay.amount)}</b></div>
+                  <div><span>Référence</span><b>{selected.dpay.ref}</b></div>
+                  <div><span>N° payeur</span><b>{selected.dpay.payer ? formatPhone(selected.dpay.payer) : formatPhone(selected.tel)}</b></div>
+                  {selected.dpay.reason && (
+                    <div><span>Motif rejet</span><b style={{ color: "var(--ko)" }}>{selected.dpay.reason}</b></div>
+                  )}
+                </>
+              ) : (
+                <p className="mu" style={{ margin: 0 }}>Aucune déclaration de paiement enregistrée.</p>
+              )}
               {selected.dpay && selected.dpay.status === "pend" && (
-                <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.5rem", flexWrap: "wrap" }}>
-                  <button className="btn sm" disabled={busy} onClick={() => void handlePaymentDecision(selected.code, "ok")}>
-                    Confirmer paiement reçu
+                <div className="react-resp-pay-actions">
+                  <button type="button" className="btn sm" disabled={busy} onClick={() => void handlePaymentDecision(selected.code, "ok")}>
+                    {busy ? "Traitement…" : "Confirmer paiement reçu"}
                   </button>
-                  <button className="btn sm sec" disabled={busy} onClick={() => void handlePaymentDecision(selected.code, "rej")}>
-                    Rejeter paiement
+                  <button type="button" className="btn sm danger" disabled={busy} onClick={() => void handlePaymentDecision(selected.code, "rej")}>
+                    Rejeter le paiement
                   </button>
                 </div>
               )}
             </div>
           </div>
 
-          <div className="react-form" style={{ marginTop: "1rem" }}>
-            <label>Motif / Note (requis en cas de rejet ou demande de correction)
-              <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Ex : Référence Wave introuvable ou photo manquante" />
+          <div className="react-form">
+            <label>
+              Motif / note (requis pour rejet ou demande de correction)
+              <textarea
+                rows={2}
+                value={reason}
+                onChange={(e) => { setReason(e.target.value); setModalError(""); }}
+                placeholder="Ex. : Référence Wave introuvable ou photo d’identité illisible"
+              />
             </label>
-            <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-              <button className="btn" disabled={busy} onClick={() => void handleStatusTransition(selected.code, "valide")}>
-                Valider l’inscription
+            {modalError && <p className="react-field-error" role="alert">{modalError}</p>}
+            <div className="react-modal-actions react-resp-decision-bar">
+              <button type="button" className="btn" disabled={busy} onClick={() => void handleStatusTransition(selected.code, "valide")}>
+                {busy ? "Validation…" : "Valider l’inscription"}
               </button>
-              <button className="btn sec" disabled={busy} onClick={() => void handleStatusTransition(selected.code, "a_corriger")}>
+              <button type="button" className="btn sec" disabled={busy} onClick={() => void handleStatusTransition(selected.code, "a_corriger")}>
                 Demander une correction
               </button>
-              <button className="btn sec" disabled={busy} onClick={() => void handleStatusTransition(selected.code, "refuse")}>
-                Rejeter l’inscription
+              <button type="button" className="btn danger" disabled={busy} onClick={() => void handleStatusTransition(selected.code, "refuse")}>
+                Rejeter
               </button>
-              <button className="btn sec" type="button" onClick={() => setSelected(null)}>Fermer</button>
+              <button type="button" className="btn sec" disabled={busy} onClick={closeDetail}>Fermer</button>
             </div>
           </div>
-        </section>
+        </RespModalCard>
       )}
 
       {editing && (
-        <section className="react-card">
-          <h2>Modifier les informations autorisées — {editing.code}</h2>
+        <RespModalCard
+          eyebrow={`MODIFICATION · ${editing.code}`}
+          title="Modifier le dossier"
+          variant="primary"
+          busy={busy}
+          onClose={() => { setEditing(null); setEditError(""); }}
+        >
           <form className="react-form" onSubmit={(e) => void saveEdit(e)}>
-            <div className="react-form-row-3">
-              <label>Prénom<input required value={editFields.prenom} onChange={(e) => setEditFields({ ...editFields, prenom: e.target.value })} /></label>
-              <label>Nom<input required value={editFields.nom} onChange={(e) => setEditFields({ ...editFields, nom: e.target.value })} /></label>
-              <label>Téléphone<input required value={editFields.tel} onChange={(e) => setEditFields({ ...editFields, tel: e.target.value })} /></label>
+            <div className="react-form-row">
+              <label>Prénom *<input required value={editFields.prenom} onChange={(e) => setEditFields({ ...editFields, prenom: e.target.value })} /></label>
+              <label>Nom *<input required value={editFields.nom} onChange={(e) => setEditFields({ ...editFields, nom: e.target.value })} /></label>
             </div>
+            <label>Téléphone *<input required value={editFields.tel} onChange={(e) => setEditFields({ ...editFields, tel: e.target.value })} /></label>
             <div className="react-form-row">
               <label>Transport
                 <select value={editFields.transport} onChange={(e) => setEditFields({ ...editFields, transport: e.target.value as "bus" | "bateau" })}>
@@ -386,14 +686,15 @@ export function ResponsablePilgrimsPage() {
                   <option value="bateau">Bateau</option>
                 </select>
               </label>
-              <label>Groupe<input value={editFields.groupe} onChange={(e) => setEditFields({ ...editFields, groupe: e.target.value })} /></label>
+              <label>Groupe<input value={editFields.groupe} onChange={(e) => setEditFields({ ...editFields, groupe: e.target.value })} placeholder="Optionnel" /></label>
             </div>
-            <div className="react-row-actions">
-              <button className="btn" disabled={busy}>Enregistrer</button>
-              <button className="btn sec" type="button" onClick={() => setEditing(null)}>Annuler</button>
+            {editError && <p className="react-field-error" role="alert">{editError}</p>}
+            <div className="react-modal-actions">
+              <button className="btn sec" type="button" disabled={busy} onClick={() => { setEditing(null); setEditError(""); }}>Annuler</button>
+              <button className="btn" type="submit" disabled={busy}>{busy ? "Enregistrement…" : "Enregistrer"}</button>
             </div>
           </form>
-        </section>
+        </RespModalCard>
       )}
     </div>
   );
