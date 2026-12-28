@@ -27,8 +27,8 @@
   --gold:var(--pelg);
   --c1:var(--pel1);
   --statue:url(../assets/vierge.jpg);
-  --ov1:rgba(238,244,251,.50);
-  --ov2:rgba(238,244,251,.82);
+  --ov1:rgba(9,20,38,.48);
+  --ov2:rgba(9,20,38,.82);
   box-sizing:border-box;
   padding-top:env(safe-area-inset-top,0px);
   padding-bottom:env(safe-area-inset-bottom,0px);
@@ -95,7 +95,11 @@ body::before {
   position:fixed;
   inset:0;
   z-index:-1;
-  background:linear-gradient(180deg,var(--ov1) 0%,var(--ov2) 100%),var(--statue) center 25%/cover no-repeat;
+  background:
+    radial-gradient(ellipse 75% 60% at 50% 24%, rgba(16, 36, 68, 0.14) 0%, rgba(7, 16, 32, 0.56) 100%),
+    linear-gradient(180deg, var(--ov1) 0%, var(--ov2) 100%),
+    var(--statue) center 24%/cover no-repeat;
+  filter:saturate(1.04) contrast(1.05);
 }
 
 /* Shell & Navigation */

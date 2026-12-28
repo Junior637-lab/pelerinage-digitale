@@ -340,8 +340,10 @@ main.react-main {
   justify-content: space-between;
   gap: 14px;
   padding: 20px clamp(16px, 4vw, 56px);
-  border-top: 1px solid var(--bd);
-  color: var(--mu);
+  background: rgba(9, 20, 38, 0.76);
+  backdrop-filter: blur(8px);
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  color: rgba(226, 236, 250, 0.84);
   font-size: 12px;
 }
 .react-global-error {
@@ -366,9 +368,32 @@ main.react-main {
 
 .react-page { min-height: 55vh; }
 .react-content { width: min(1160px, 100%); margin: 0 auto; padding: 28px clamp(18px, 4vw, 40px) 56px; }
-.react-page-title { margin: 0 0 24px; padding-bottom: 16px; border-bottom: 1px solid var(--bd); }
-.react-page-title h1 { margin: 6px 0 4px; font-size: clamp(24px, 3.2vw, 34px); font-weight: 800; letter-spacing: -.025em; }
-.react-page-title p { margin: 4px 0 0; max-width: 720px; color: var(--mu); font-size: 14.5px; line-height: 1.55; }
+.react-page-title {
+  margin: 0 0 24px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.18);
+}
+.react-page-title h1 {
+  margin: 6px 0 4px;
+  font-size: clamp(24px, 3.2vw, 34px);
+  font-weight: 800;
+  letter-spacing: -.025em;
+  color: #ffffff;
+  text-shadow: 0 2px 14px rgba(6, 14, 28, 0.5);
+}
+.react-page-title p,
+.react-page-title p.mu {
+  margin: 4px 0 0;
+  max-width: 720px;
+  color: rgba(232, 240, 251, 0.88);
+  font-size: 14.5px;
+  line-height: 1.55;
+  text-shadow: 0 1px 8px rgba(6, 14, 28, 0.45);
+}
+.react-page-title .react-eyebrow {
+  color: #f3d57a;
+  text-shadow: 0 1px 8px rgba(6, 14, 28, 0.45);
+}
 .react-eyebrow { color: var(--pr); font-size: 10px; font-weight: 850; letter-spacing: .13em; }
 
 .react-welcome {
@@ -429,7 +454,7 @@ main.react-main {
   margin: 14px 0;
   min-width: 0;
   max-width: 100%;
-  box-shadow: 0 2px 10px rgba(15, 31, 58, 0.04);
+  box-shadow: 0 10px 30px rgba(6, 15, 32, 0.22);
 }
 .react-card h2 { margin-top: 0; font-size: 18px; letter-spacing: -0.015em; }
 .react-grid-2 {
@@ -496,7 +521,9 @@ main.react-main {
   width: fit-content;
   padding: 5px 10px;
   border-radius: 6px;
-  background: color-mix(in srgb, var(--pr) 14%, transparent);
+  background: rgba(243, 213, 122, 0.16);
+  border: 1px solid rgba(243, 213, 122, 0.35);
+  color: #f3d57a;
   font-size: 10.5px;
   letter-spacing: 0.14em;
 }
@@ -507,35 +534,40 @@ main.react-main {
   font-weight: 800;
   line-height: 1.1;
   letter-spacing: -0.03em;
+  color: #ffffff;
+  text-shadow: 0 2px 16px rgba(6, 14, 28, 0.55);
 }
 .react-auth-intro > p {
   margin: 0;
   max-width: 440px;
-  color: var(--mu);
+  color: rgba(232, 240, 251, 0.88);
   font-size: 15.5px;
   line-height: 1.6;
+  text-shadow: 0 1px 10px rgba(6, 14, 28, 0.45);
 }
 .react-auth-points {
   display: grid;
   gap: 10px;
   margin-top: 8px;
   padding-top: 18px;
-  border-top: 1px solid var(--bd);
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
   max-width: 440px;
 }
 .react-auth-point {
   display: grid;
   gap: 2px;
-  padding-left: 12px;
-  border-left: 3px solid var(--gold);
+  padding: 6px 0 6px 12px;
+  border-left: 3px solid #f3d57a;
 }
 .react-auth-point b {
   font-size: 13.5px;
-  color: var(--tx);
+  color: #ffffff;
+  text-shadow: 0 1px 8px rgba(6, 14, 28, 0.45);
 }
 .react-auth-point span {
   font-size: 12.5px;
-  color: var(--mu);
+  color: rgba(226, 236, 250, 0.85);
+  text-shadow: 0 1px 8px rgba(6, 14, 28, 0.4);
 }
 .react-auth-card {
   width: 100%;
@@ -1100,7 +1132,13 @@ main.react-main {
 .react-team-identity { display: grid; flex: 1 1 190px; align-self: center; gap: 4px; min-width: 170px; }
 .react-team-identity span { color: var(--mu); font-size: 12px; overflow-wrap: anywhere; }
 .react-team-row label { flex: 1 1 150px; margin: 0; }
-.react-loading { padding: 50px 20px; text-align: center; color: var(--mu); }
+.react-loading {
+  padding: 50px 20px;
+  text-align: center;
+  color: rgba(232, 240, 251, 0.92);
+  font-weight: 600;
+  text-shadow: 0 1px 10px rgba(6, 14, 28, 0.5);
+}
 .react-meter-row { display: grid; grid-template-columns: minmax(100px, 1.1fr) minmax(80px, 2fr) 28px; align-items: center; gap: 10px; padding: 8px 0; font-size: 13px; }
 .react-meter-row span { overflow: hidden; color: var(--mu); text-overflow: ellipsis; white-space: nowrap; }
 .react-meter-row > div { height: 10px; overflow: hidden; border-radius: 99px; background: var(--pr2); }
