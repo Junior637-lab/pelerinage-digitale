@@ -222,20 +222,11 @@ export function AdminCampaignsPage() {
         status,
         created_by: user.id,
       });
-      if (error) {
-        let serverMsg = "";
-        try {
-          if (typeof error === "object" && error !== null && "context" in error && error.context instanceof Response) {
-            const body = await error.context.clone().json();
-            if (body && typeof body.error === "string") serverMsg = body.error;
-          }
-        } catch { /* ignore */ }
-        throw new Error(serverMsg || (error && typeof error === "object" && "message" in error ? String((error as { message: unknown }).message) : "Opération impossible."));
-      }
+      if (error) throw error;
       await reloadCampaigns();
       setNotice({ kind: "ok", text: `Campagne « ${title} » créée avec le statut ${status}.` });
     } catch (err) {
-      setNotice({ kind: "error", text: err instanceof Error ? err.message : "Création impossible." });
+      setNotice({ kind: "error", text: getSupabaseErrorMessage(err, "Création de la campagne impossible.") });
     } finally {
       setBusy(false);
     }
@@ -250,20 +241,11 @@ export function AdminCampaignsPage() {
         .from("pilgrimage_campaigns")
         .update({ status: nextStatus, updated_at: new Date().toISOString() })
         .eq("id", campaign.id);
-      if (error) {
-        let serverMsg = "";
-        try {
-          if (typeof error === "object" && error !== null && "context" in error && error.context instanceof Response) {
-            const body = await error.context.clone().json();
-            if (body && typeof body.error === "string") serverMsg = body.error;
-          }
-        } catch { /* ignore */ }
-        throw new Error(serverMsg || (error && typeof error === "object" && "message" in error ? String((error as { message: unknown }).message) : "Opération impossible."));
-      }
+      if (error) throw error;
       await reloadCampaigns();
       setNotice({ kind: "ok", text: `Campagne « ${campaign.title} » passée au statut : ${nextStatus}.` });
     } catch (err) {
-      setNotice({ kind: "error", text: err instanceof Error ? err.message : "Mise à jour impossible." });
+      setNotice({ kind: "error", text: getSupabaseErrorMessage(err, "Mise à jour de la campagne impossible.") });
     } finally {
       setBusy(false);
     }
@@ -374,7 +356,7 @@ export function AdminResponsablesPage() {
   }
 
   useEffect(() => {
-    void loadAll().catch((err) => setNotice({ kind: "error", text: err instanceof Error ? err.message : "Chargement impossible." }));
+    void loadAll().catch((err) => setNotice({ kind: "error", text: getSupabaseErrorMessage(err, "Chargement impossible.") }));
   }, []);
 
   async function approveResponsable(req: ResponsableRequest) {
@@ -438,7 +420,7 @@ export function AdminResponsablesPage() {
       await loadAll();
       setNotice({ kind: "ok", text: "Demande rejetée." });
     } catch (err) {
-      setRejectError(err instanceof Error ? err.message : "Rejet impossible.");
+      setRejectError(getSupabaseErrorMessage(err, "Rejet impossible."));
     } finally {
       setBusy(false);
     }
@@ -452,7 +434,7 @@ export function AdminResponsablesPage() {
       await loadAll();
       setNotice({ kind: "ok", text: `Compte ${nextStatus === "active" ? "réactivé" : "désactivé"}.` });
     } catch (err) {
-      setNotice({ kind: "error", text: err instanceof Error ? err.message : "Mise à jour impossible." });
+      setNotice({ kind: "error", text: getSupabaseErrorMessage(err, "Mise à jour impossible.") });
     } finally {
       setBusy(false);
     }
@@ -595,7 +577,7 @@ export function AdminCebsPage() {
   }
 
   useEffect(() => {
-    void loadCebs().catch((err) => setNotice({ kind: "error", text: err instanceof Error ? err.message : "Chargement impossible." }));
+    void loadCebs().catch((err) => setNotice({ kind: "error", text: getSupabaseErrorMessage(err, "Chargement impossible.") }));
   }, []);
 
   async function addCeb(e: FormEvent) {
@@ -609,21 +591,12 @@ export function AdminCebsPage() {
         nom: nom.trim(),
         is_active: true,
       });
-      if (error) {
-        let serverMsg = "";
-        try {
-          if (typeof error === "object" && error !== null && "context" in error && error.context instanceof Response) {
-            const body = await error.context.clone().json();
-            if (body && typeof body.error === "string") serverMsg = body.error;
-          }
-        } catch { /* ignore */ }
-        throw new Error(serverMsg || (error && typeof error === "object" && "message" in error ? String((error as { message: unknown }).message) : "Opération impossible."));
-      }
+      if (error) throw error;
       setNom("");
       await loadCebs();
       setNotice({ kind: "ok", text: "CEB ajoutée." });
     } catch (err) {
-      setNotice({ kind: "error", text: err instanceof Error ? err.message : "Ajout impossible." });
+      setNotice({ kind: "error", text: getSupabaseErrorMessage(err, "Ajout de la CEB impossible.") });
     } finally {
       setBusy(false);
     }
@@ -634,20 +607,11 @@ export function AdminCebsPage() {
     setBusy(true);
     try {
       const { error } = await supabaseClient.from("ceb").update({ is_active: !ceb.is_active }).eq("id", ceb.id);
-      if (error) {
-        let serverMsg = "";
-        try {
-          if (typeof error === "object" && error !== null && "context" in error && error.context instanceof Response) {
-            const body = await error.context.clone().json();
-            if (body && typeof body.error === "string") serverMsg = body.error;
-          }
-        } catch { /* ignore */ }
-        throw new Error(serverMsg || (error && typeof error === "object" && "message" in error ? String((error as { message: unknown }).message) : "Opération impossible."));
-      }
+      if (error) throw error;
       await loadCebs();
       setNotice({ kind: "ok", text: `CEB « ${ceb.nom} » ${!ceb.is_active ? "activée" : "désactivée"}.` });
     } catch (err) {
-      setNotice({ kind: "error", text: err instanceof Error ? err.message : "Modification impossible." });
+      setNotice({ kind: "error", text: getSupabaseErrorMessage(err, "Modification de la CEB impossible.") });
     } finally {
       setBusy(false);
     }
@@ -682,22 +646,13 @@ export function AdminCebsPage() {
     setRenameError("");
     try {
       const { error } = await supabaseClient.from("ceb").update({ nom: trimmed }).eq("id", renamingCeb.id);
-      if (error) {
-        let serverMsg = "";
-        try {
-          if (typeof error === "object" && error !== null && "context" in error && error.context instanceof Response) {
-            const body = await error.context.clone().json();
-            if (body && typeof body.error === "string") serverMsg = body.error;
-          }
-        } catch { /* ignore */ }
-        throw new Error(serverMsg || (error && typeof error === "object" && "message" in error ? String((error as { message: unknown }).message) : "Opération impossible."));
-      }
+      if (error) throw error;
       const oldName = renamingCeb.nom;
       closeRenameModal();
       await loadCebs();
       setNotice({ kind: "ok", text: `CEB « ${oldName} » renommée en « ${trimmed} ».` });
     } catch (err) {
-      setRenameError(err instanceof Error ? err.message : "Modification impossible.");
+      setRenameError(getSupabaseErrorMessage(err, "Impossible de renommer cette CEB."));
     } finally {
       setBusy(false);
     }
