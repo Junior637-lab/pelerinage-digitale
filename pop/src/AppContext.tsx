@@ -920,7 +920,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       .maybeSingle();
     if (profileError) throw profileError;
     if (role === "responsable_ceb" && existingProfile?.role !== "responsable_ceb") {
-      throw new Error("Le rôle responsable CEB ne peut être attribué que par une invitation.");
+      throw new Error("Le rôle responsable ne peut être attribué que par une invitation.");
     }
     const { data, error } = await supabaseClient
       .from("staff_profiles")

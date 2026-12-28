@@ -157,7 +157,7 @@ function AppLayout() {
 
   const title = location.pathname.startsWith("/admin")
     ? user?.role === "admin" ? "Espace Administrateur" : "Espace paroissial"
-    : location.pathname.startsWith("/responsable") ? "Espace Responsable de CEB"
+    : location.pathname.startsWith("/responsable") ? "Espace Responsable"
     : location.pathname === "/pelerin/badge" ? "Mon badge"
     : location.pathname.startsWith("/pelerin") ? "Espace Pèlerin"
     : location.pathname === "/inscription" ? "Inscription"
@@ -185,7 +185,7 @@ function AppLayout() {
         <Route path="/pelerin/profil" element={<ProtectedRoute roles={["pelerin"]}><PelerinProfilePage /></ProtectedRoute>} />
         <Route path="/pelerin/inscription" element={<ProtectedRoute roles={["pelerin"]}><PelerinRegistrationPage /></ProtectedRoute>} />
 
-        {/* Espace Responsable de CEB */}
+        {/* Espace Responsable */}
         <Route path="/responsable/activation" element={<ProtectedRoute roles={["responsable_ceb"]} allowPending><ResponsableActivationPage /></ProtectedRoute>} />
         <Route path="/responsable/dashboard" element={<ProtectedRoute roles={["responsable_ceb"]}><ResponsableDashboardPage /></ProtectedRoute>} />
         <Route path="/responsable/pelerins" element={<ProtectedRoute roles={["responsable_ceb"]}><ResponsablePilgrimsPage /></ProtectedRoute>} />
@@ -224,7 +224,7 @@ function AppLayout() {
   const managementLinks: Array<[string, string]> = user?.role === "admin" ? [
     ["/admin/dashboard", "Tableau de bord"],
     ["/admin/campagnes", "Campagnes de pèlerinage"],
-    ["/admin/responsables", "Responsables de CEB"],
+    ["/admin/responsables", "Responsables"],
     ["/admin/cebs", "Gestion des CEB"],
     ["/admin/pelerins", "Pèlerins & exports"],
     ["/admin/badges", "Badges des pèlerins"],
@@ -232,7 +232,7 @@ function AppLayout() {
     ["/admin/equipe", "Comptes utilisateurs"],
     ["/admin/journal", "Journal d’audit"],
   ] : user?.role === "responsable_ceb" ? [
-    ["/responsable/dashboard", "Tableau de bord Responsable de CEB"],
+    ["/responsable/dashboard", "Tableau de bord Responsable"],
     ["/responsable/pelerins", "Pèlerins & paiements"],
     ["/responsable/exports", "Télécharger les listes"],
   ] : [
@@ -291,7 +291,7 @@ function AppLayout() {
               {user?.role === "pelerin" && <Link className={location.pathname === "/pelerin/badge" ? "active" : ""} to="/pelerin/badge" onClick={() => setMenuOpen(false)}>Mon badge</Link>}
               <Link className={location.pathname === "/aide" ? "active" : ""} to="/aide" onClick={() => setMenuOpen(false)}>Aide</Link>
               {user?.role === "pelerin" && <Link className={location.pathname === "/pelerin/profil" ? "active" : ""} to="/pelerin/profil" onClick={() => setMenuOpen(false)}>Mon profil</Link>}
-              {user?.role === "responsable_ceb" && <Link to={user.status === "pending" ? "/responsable/activation" : "/responsable/dashboard"} onClick={() => setMenuOpen(false)}>Espace Responsable de CEB</Link>}
+              {user?.role === "responsable_ceb" && <Link to={user.status === "pending" ? "/responsable/activation" : "/responsable/dashboard"} onClick={() => setMenuOpen(false)}>Espace Responsable</Link>}
               {(user?.role === "admin" || user?.role === "paroisse") && <Link to="/admin/dashboard" onClick={() => setMenuOpen(false)}>Administration</Link>}
               {!user ? <Link className="react-nav-cta" to="/connexion" onClick={() => setMenuOpen(false)}>Connexion</Link> : (
                 <button type="button" className="react-nav-account" onClick={() => void logOut()}>Déconnexion</button>
@@ -342,7 +342,7 @@ function AppLayout() {
                 {user?.role === "admin"
                   ? "ESPACE ADMINISTRATEUR"
                   : user?.role === "responsable_ceb"
-                    ? "ESPACE RESPONSABLE DE CEB"
+                    ? "ESPACE RESPONSABLE"
                     : user?.role === "pelerin"
                       ? "ESPACE PÈLERIN"
                       : "ESPACE PAROISSIAL"}

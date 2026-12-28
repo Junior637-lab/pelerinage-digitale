@@ -89,12 +89,12 @@ Deno.serve(async (request) => {
   const fullName =
     targetProfile?.display_name ||
     [targetProfile?.prenom, targetProfile?.nom].filter(Boolean).join(" ") ||
-    "Responsable de CEB";
+    "Responsable";
 
-  const subject = "Compte Responsable de CEB approuvé — Pèlerinages Digital";
+  const subject = "Compte Responsable approuvé — Pèlerinages Digital";
   const textBody = cebName
     ? `Bonjour ${fullName},\n\nVotre demande de compte Responsable de la CEB "${cebName}" sur la plateforme Pèlerinages Digital a été approuvée par l'administrateur.\n\nVous pouvez dès maintenant vous connecter avec votre adresse e-mail et votre mot de passe pour gérer les pèlerins et paiements de votre CEB.\n\nFraternellement,\nL'équipe Pèlerinages Digital`
-    : `Bonjour ${fullName},\n\nVotre compte Responsable de CEB sur la plateforme Pèlerinages Digital a été approuvé par l'administrateur.\n\nVous pouvez dès maintenant vous connecter pour accéder à votre tableau de bord.\n\nFraternellement,\nL'équipe Pèlerinages Digital`;
+    : `Bonjour ${fullName},\n\nVotre compte Responsable sur la plateforme Pèlerinages Digital a été approuvé par l'administrateur.\n\nVous pouvez dès maintenant vous connecter pour accéder à votre tableau de bord.\n\nFraternellement,\nL'équipe Pèlerinages Digital`;
 
   const resendApiKey = Deno.env.get("RESEND_API_KEY");
   const emailFrom = Deno.env.get("EMAIL_FROM") || "Pèlerinages Digital <onboarding@resend.dev>";

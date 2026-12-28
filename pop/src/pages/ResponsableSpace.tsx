@@ -66,7 +66,7 @@ export function ResponsableActivationPage() {
   return (
     <div className="react-page react-content">
       <div className="react-page-title">
-        <span className="react-eyebrow">ESPACE RESPONSABLE DE CEB</span>
+        <span className="react-eyebrow">ESPACE RESPONSABLE</span>
         <h1>Compte en attente de validation</h1>
         <p className="mu">Votre demande est en cours de vérification par l’administrateur. Dès qu’il l’approuvera, vous aurez accès à votre tableau de bord.</p>
       </div>
@@ -129,7 +129,7 @@ export function ResponsableDashboardPage() {
   return (
     <div className="react-page react-content">
       <div className="react-page-title">
-        <span className="react-eyebrow">TABLEAU DE BORD RESPONSABLE DE CEB</span>
+        <span className="react-eyebrow">TABLEAU DE BORD RESPONSABLE</span>
         <h1>{cebLabel}</h1>
         <p className="mu">Gestion exclusive des pèlerins et paiements Wave / Orange Money de votre communauté.</p>
       </div>

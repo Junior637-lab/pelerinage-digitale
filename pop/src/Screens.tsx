@@ -479,7 +479,7 @@ export function AuthPage() {
             <span>Inscription en ligne, déclaration Wave ou Orange Money et suivi de dossier.</span>
           </div>
           <div className="react-auth-point">
-            <b>Responsable de CEB</b>
+            <b>Responsable</b>
             <span>Vérification des paiements, validation des pèlerins et export des listes de votre CEB.</span>
           </div>
           <div className="react-auth-point">
@@ -509,10 +509,10 @@ export function AuthPage() {
             </label>
             {fieldErrors.loginEmail && <p id="login-email-error" className="react-field-error" role="alert">{fieldErrors.loginEmail}</p>}
             {respStatusHint === "pending" && (
-              <div className="react-notice info">Votre demande de compte Responsable de CEB est en attente de validation par l'administrateur.</div>
+              <div className="react-notice info">Votre demande de compte Responsable est en attente de validation par l'administrateur.</div>
             )}
             {respStatusHint === "rejected" && (
-              <div className="react-notice error">Votre demande de compte Responsable de CEB a été refusée par l’administrateur.</div>
+              <div className="react-notice error">Votre demande de compte Responsable a été refusée par l’administrateur.</div>
             )}
             <PasswordField label="Mot de passe" value={password} autoComplete="current-password" required describedBy={fieldErrors.loginPassword ? "login-password-error" : undefined} error={fieldErrors.loginPassword} onChange={(value) => { setPassword(value); clearFieldError("loginPassword"); }} />
             <button className="btn react-full" disabled={busy}>{busy ? "Connexion…" : "Se connecter"}</button>
@@ -523,7 +523,7 @@ export function AuthPage() {
             <h2>Créer un compte</h2>
             <div className="react-choice-grid">
               <button type="button" className={accountType === "pelerin" ? "selected" : ""} onClick={() => { setAccountType("pelerin"); setFieldErrors({}); }}><b>Compte pèlerin</b><small>Inscription et suivi</small></button>
-              <button type="button" className={accountType === "responsable_ceb" ? "selected" : ""} onClick={() => { setAccountType("responsable_ceb"); setFieldErrors({}); }}><b>Responsable de CEB</b><small>Validation & gestion CEB</small></button>
+              <button type="button" className={accountType === "responsable_ceb" ? "selected" : ""} onClick={() => { setAccountType("responsable_ceb"); setFieldErrors({}); }}><b>Responsable</b><small>Validation & gestion CEB</small></button>
               <button type="button" className={accountType === "admin" ? "selected" : ""} onClick={() => { setAccountType("admin"); setFieldErrors({}); }}><b>Administrateur</b><small>Accès protégé</small></button>
             </div>
             {accountType === "responsable_ceb" && (
@@ -580,10 +580,10 @@ export function AuthPage() {
             </label>
             {fieldErrors.signupEmail && <p id="signup-email-error" className="react-field-error" role="alert">{fieldErrors.signupEmail}</p>}
             {respStatusHint === "pending" && tab === "signup" && (
-              <div className="react-notice info">Cette adresse e-mail a déjà une demande Responsable de CEB en attente de validation.</div>
+              <div className="react-notice info">Cette adresse e-mail a déjà une demande Responsable en attente de validation.</div>
             )}
             {respStatusHint === "rejected" && tab === "signup" && (
-              <div className="react-notice error">Cette adresse e-mail a déjà une demande Responsable de CEB refusée.</div>
+              <div className="react-notice error">Cette adresse e-mail a déjà une demande Responsable refusée.</div>
             )}
             <label>Téléphone
               <input type="tel" autoComplete="tel" required value={phone} aria-invalid={Boolean(fieldErrors.phone)} aria-describedby={fieldErrors.phone ? "signup-phone-error" : "signup-phone-hint"} onChange={(event) => { setPhone(event.target.value); clearFieldError("phone"); }} placeholder="77 123 45 67" />
@@ -601,9 +601,9 @@ export function AuthPage() {
         <div className="react-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="resp-approved-title">
           <div className="react-modal">
             <span className="react-eyebrow">VALIDATION ACCEPTÉE</span>
-            <h2 id="resp-approved-title">Compte Responsable de CEB approuvé</h2>
+            <h2 id="resp-approved-title">Compte Responsable approuvé</h2>
             <p>
-              Votre demande de compte Responsable de CEB
+              Votre demande de compte Responsable
               {approvalModal.cebName ? <> pour la communauté <b>{approvalModal.cebName}</b></> : null} a été approuvée par l’administrateur.
             </p>
             <p className="mu">Vous pouvez maintenant vous connecter avec votre adresse e-mail et votre mot de passe.</p>
@@ -1339,7 +1339,7 @@ function PilgrimCorrectionForm({ record }: { record: PilgrimRecord }) {
             motif: "",
           }
         : item));
-      setNotice({ kind: "ok", text: "Corrections envoyées à votre responsable CEB pour une nouvelle vérification." });
+      setNotice({ kind: "ok", text: "Corrections envoyées à votre responsable pour une nouvelle vérification." });
     } catch (error) {
       setNotice({ kind: "error", text: error instanceof Error ? error.message : "Envoi des corrections impossible." });
     } finally {
@@ -1756,7 +1756,7 @@ export function AdminHomePage() {
 
   return (
     <div className="react-page react-content">
-      <PageTitle eyebrow={user?.role === "admin" ? "ADMINISTRATION GÉNÉRALE" : user?.role === "responsable_ceb" ? "ESPACE RESPONSABLE CEB" : "ESPACE PAROISSIAL"} title="Tableau de bord" detail="Vue d’ensemble des inscriptions et des opérations à traiter dans votre périmètre." />
+      <PageTitle eyebrow={user?.role === "admin" ? "ADMINISTRATION GÉNÉRALE" : user?.role === "responsable_ceb" ? "ESPACE RESPONSABLE" : "ESPACE PAROISSIAL"} title="Tableau de bord" detail="Vue d’ensemble des inscriptions et des opérations à traiter dans votre périmètre." />
       <NoticeBox notice={notice} />
       <NotificationsCard />
       <div className="react-actions"><button className="btn" disabled={busy} onClick={() => void refresh()}>{busy ? "Synchronisation…" : "Synchroniser avec Supabase"}</button></div>
@@ -2677,7 +2677,7 @@ export function AdminTeamPage() {
               <label>Rôle<select disabled={isSelf} value={draft.role} onChange={(event) => editProfile(profile, "role", event.target.value)}>
                 <option value="pelerin">Pèlerin</option>
                 <option value="paroisse">Responsable paroissial</option>
-                <option value="responsable_ceb" disabled>Responsable CEB (par invitation)</option>
+                <option value="responsable_ceb" disabled>Responsable (par invitation)</option>
                 <option value="admin">Administrateur général</option>
               </select></label>
               {draft.role === "paroisse" && <label>Paroisse<select value={draft.parishId || ""} onChange={(event) => editProfile(profile, "parishId", event.target.value)}>
@@ -2902,9 +2902,9 @@ export function AdminInvitationsPage() {
 
   return (
     <div className="react-page react-content">
-      <PageTitle eyebrow="ÉQUIPE" title="Invitations des responsables CEB" detail="Les codes sont générés côté serveur, stockés sous forme hachée et affichés une seule fois." />
+      <PageTitle eyebrow="ÉQUIPE" title="Invitations des responsables" detail="Les codes sont générés côté serveur, stockés sous forme hachée et affichés une seule fois." />
       <NoticeBox notice={notice} />
-      <p><Link className="btn sec" to="/admin/equipe">Retour aux comptes responsables CEB</Link></p>
+      <p><Link className="btn sec" to="/admin/equipe">Retour aux comptes responsables</Link></p>
       <Card><h2>Créer une invitation</h2>
         <form className="react-form" onSubmit={(event) => void createInvitation(event)}>
           <label>CEB *<select required value={cebId} onChange={(event) => setCebId(event.target.value)}><option value="">Choisir une CEB active</option>{cebs.filter((ceb) => ceb.is_active).map((ceb) => <option value={ceb.id} key={ceb.id}>{ceb.nom} · {PARISHES.find((parish) => parish.id === ceb.parish_id)?.name || "Paroisse"}</option>)}</select></label>
@@ -2965,7 +2965,7 @@ export function CebInvitationPage() {
       const refreshed = await refreshSessionProfile();
       if (refreshed?.role !== "responsable_ceb") throw new Error("L’affectation'est enregistrée, mais le profil n’a pas pu être actualisé. Reconnectez-vous.");
       try { sessionStorage.removeItem("pop_ceb_invitation"); } catch { /* Storage is optional. */ }
-      setNotice({ kind: "ok", text: "Invitation acceptée. Votre espace responsable CEB est activé." });
+      setNotice({ kind: "ok", text: "Invitation acceptée. Votre espace responsable est activé." });
       navigate("/admin", { replace: true });
     } catch (error) {
       setNotice({ kind: "error", text: error instanceof Error ? error.message : "Utilisation du code impossible." });
@@ -2977,9 +2977,9 @@ export function CebInvitationPage() {
   if (authLoading) return <div className="react-loading" role="status">Vérification de votre session…</div>;
   return (
     <div className="react-page react-content">
-      <PageTitle eyebrow="ACCÈS ÉQUIPE" title="Invitation responsable CEB" detail="Le code est à usage limité et doit être accepté depuis un compte pèlerin avec adresse e-mail confirmée." />
+      <PageTitle eyebrow="ACCÈS ÉQUIPE" title="Invitation responsable" detail="Le code est à usage limité et doit être accepté depuis un compte pèlerin avec adresse e-mail confirmée." />
       <Card className="react-narrow-card"><NoticeBox notice={notice} />
-        {!user ? <><p>Connectez-vous à votre compte pèlerin ou créez-en un, confirmez votre e-mail, puis revenez ici pour saisir le code.</p><Link className="btn" to="/connexion" state={{ from: { pathname: location.pathname, search: location.search } }}>Connexion / créer un compte</Link></> : user.role === "admin" || user.role === "paroisse" ? <p>Cette invitation doit être acceptée par un compte pèlerin, pas par un compte de gestion.</p> : user.role === "responsable_ceb" && !code ? <p>Votre compte a déjà un rôle responsable CEB. Vous pouvez ouvrir votre espace de gestion.</p> : (
+        {!user ? <><p>Connectez-vous à votre compte pèlerin ou créez-en un, confirmez votre e-mail, puis revenez ici pour saisir le code.</p><Link className="btn" to="/connexion" state={{ from: { pathname: location.pathname, search: location.search } }}>Connexion / créer un compte</Link></> : user.role === "admin" || user.role === "paroisse" ? <p>Cette invitation doit être acceptée par un compte pèlerin, pas par un compte de gestion.</p> : user.role === "responsable_ceb" && !code ? <p>Votre compte a déjà un rôle responsable. Vous pouvez ouvrir votre espace de gestion.</p> : (
           <form className="react-form" onSubmit={(event) => void redeem(event)}>
             <label>Code d’invitation<input required autoComplete="off" value={code} onChange={(event) => updateCode(event.target.value)} placeholder="CEB-…" /></label>
             <button className="btn" disabled={busy || !code}>{busy ? "Vérification…" : "Accepter l’invitation"}</button>

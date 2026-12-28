@@ -89,7 +89,7 @@ export function AdminDashboardPage() {
         <div className="react-kpi"><span>Validées</span><b>{stats.validated}</b></div>
         <div className="react-kpi"><span>Rejetées / Annulées</span><b>{stats.rejected}</b></div>
         <div className="react-kpi"><span>Paiements à valider</span><b>{stats.pendingPaymentsCount}</b></div>
-        <div className="react-kpi"><span>Responsables CEB actifs</span><b>{counts.responsables}</b></div>
+        <div className="react-kpi"><span>Responsables actifs</span><b>{counts.responsables}</b></div>
         <div className="react-kpi"><span>Demandes en attente</span><b>{counts.pendingRequests}</b></div>
         <div className="react-kpi"><span>CEB enregistrées</span><b>{counts.cebs}</b></div>
         <div className="react-kpi"><span>Campagnes ouvertes</span><b>{openCampaigns.length}</b></div>
@@ -103,7 +103,7 @@ export function AdminDashboardPage() {
           <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap" }}>
             <Link className="btn" to="/admin/paiements">Paiements Wave / OM</Link>
             <Link className="btn sec" to="/admin/campagnes">Gérer les campagnes</Link>
-            <Link className="btn sec" to="/admin/responsables">Demandes responsables de CEB</Link>
+            <Link className="btn sec" to="/admin/responsables">Demandes responsables</Link>
             <Link className="btn sec" to="/admin/cebs">Gérer les CEB</Link>
             <Link className="btn sec" to="/admin/pelerins">Tous les pèlerins & exports</Link>
             <Link className="btn sec" to="/admin/badges">Badges des pèlerins</Link>
@@ -336,7 +336,7 @@ export function AdminResponsablesPage() {
       });
       if (revError) throw revError;
       await loadAll();
-      setNotice({ kind: "ok", text: "Demande approuvée : le compte Responsable de CEB est maintenant actif. Il verra la confirmation dès sa connexion." });
+      setNotice({ kind: "ok", text: "Demande approuvée : le compte Responsable est maintenant actif. Il verra la confirmation dès sa connexion." });
     } catch (err) {
       setNotice({ kind: "error", text: err && typeof err === "object" && "message" in err ? String((err as { message: unknown }).message) : "Approbation impossible." });
     } finally {
@@ -386,15 +386,15 @@ export function AdminResponsablesPage() {
   return (
     <div className="react-page react-content">
       <div className="react-page-title">
-        <span className="react-eyebrow">RESPONSABLES DE CEB</span>
-        <h1>Validation et comptes responsables de CEB</h1>
-        <p className="mu">Consultez les informations de chaque demandeur pour vérifier qu’il s’agit bien d’un responsable de CEB avant d’approuver son compte.</p>
+        <span className="react-eyebrow">RESPONSABLES</span>
+        <h1>Validation et comptes responsables</h1>
+        <p className="mu">Consultez les informations de chaque demandeur pour vérifier qu’il s’agit bien d’un responsable avant d’approuver son compte.</p>
       </div>
 
       {notice && <div className={`react-notice ${notice.kind}`}>{notice.text}</div>}
 
       <section className="react-card">
-        <h2>Demandes de compte Responsable de CEB ({requests.length})</h2>
+        <h2>Demandes de compte Responsable ({requests.length})</h2>
         <div className="react-list">
           {requests.map((req) => {
             const prof = profiles.find((p) => p.user_id === req.user_id);
@@ -443,7 +443,7 @@ export function AdminResponsablesPage() {
       </section>
 
       <section className="react-card">
-        <h2>Comptes responsables de CEB ({responsables.length})</h2>
+        <h2>Comptes responsables ({responsables.length})</h2>
         <div className="react-list">
           {responsables.map((p) => {
             const cebList = assignments

@@ -107,7 +107,7 @@ Deno.serve(async (request) => {
 
   const message = cebName
     ? `Bonjour ${fullName}, votre compte Responsable de la CEB ${cebName} sur Pelerinages Digital a ete approuve. Vous pouvez maintenant vous connecter.`
-    : `Bonjour ${fullName}, votre compte Responsable de CEB sur Pelerinages Digital a ete approuve. Vous pouvez maintenant vous connecter.`;
+    : `Bonjour ${fullName}, votre compte Responsable sur Pelerinages Digital a ete approuve. Vous pouvez maintenant vous connecter.`;
 
   // 1. Twilio (si configuré dans les secrets Supabase)
   const twilioSid = Deno.env.get("TWILIO_ACCOUNT_SID");

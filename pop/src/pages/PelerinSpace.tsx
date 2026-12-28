@@ -108,7 +108,7 @@ export function PelerinDashboardPage() {
       setPayOpenCode(null);
       setPayRef("");
       setPayErrors({});
-      setNotice({ kind: "ok", text: "Votre paiement Wave / Orange Money a été déclaré. Votre responsable de CEB le vérifiera après réception." });
+      setNotice({ kind: "ok", text: "Votre paiement Wave / Orange Money a été déclaré. Votre responsable le vérifiera après réception." });
     } catch (err) {
       const message = err instanceof Error ? err.message : "Déclaration de paiement impossible.";
       const lower = message.toLowerCase();
@@ -1523,7 +1523,7 @@ export function PelerinRegistrationPage() {
             <>
               <div className="react-notice info" style={{ margin: 0 }}>
                 Le paiement en ligne est <b>obligatoire</b> avant la clôture des inscriptions. Montant à régler :{" "}
-                <b>{totalAmount > 0 ? formatMoney(totalAmount) : "à définir"}</b>. Votre inscription sera validée après confirmation de votre paiement par votre responsable de CEB.
+                <b>{totalAmount > 0 ? formatMoney(totalAmount) : "à définir"}</b>. Votre inscription sera validée après confirmation de votre paiement par votre responsable.
               </div>
               <label>
                 Choisissez Wave ou Orange Money *
