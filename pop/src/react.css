@@ -344,8 +344,25 @@ main.react-main {
   color: var(--mu);
   font-size: 12px;
 }
-.react-global-error { padding: 12px 20px; background: var(--ko); color: #fff; }
-.react-global-warning { padding: 10px clamp(16px, 4vw, 56px); background: color-mix(in srgb, var(--wa) 14%, var(--card)); color: var(--wa); font-size: 12px; }
+.react-global-error {
+  padding: 12px clamp(16px, 4vw, 56px);
+  background: color-mix(in srgb, var(--ko) 92%, #000);
+  border-bottom: 1px solid color-mix(in srgb, var(--ko) 70%, #000);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+  text-align: center;
+}
+.react-global-warning {
+  padding: 10px clamp(16px, 4vw, 56px);
+  background: color-mix(in srgb, var(--wa) 11%, var(--card));
+  border-bottom: 1px solid color-mix(in srgb, var(--wa) 32%, var(--bd));
+  color: color-mix(in srgb, var(--wa) 88%, var(--tx));
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.45;
+}
 
 .react-page { min-height: 55vh; }
 .react-content { width: min(1160px, 100%); margin: 0 auto; padding: 28px clamp(18px, 4vw, 40px) 56px; }
@@ -596,10 +613,16 @@ main.react-main {
 }
 .react-field-error {
   margin: 0;
-  color: var(--ko);
-  font-size: 12px;
+  padding: 7px 11px;
+  border: 1px solid color-mix(in srgb, var(--ko) 26%, var(--bd));
+  border-left: 3px solid var(--ko);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ko) 7%, var(--card));
+  color: color-mix(in srgb, var(--ko) 90%, var(--tx));
+  font-size: 12.5px;
   font-weight: 600;
-  line-height: 1.4;
+  line-height: 1.45;
+  animation: reactNoticeIn 0.16s ease-out;
 }
 .react-field-hint {
   margin: 0;
@@ -830,10 +853,109 @@ main.react-main {
 .react-password-field { display: grid; gap: 6px; }
 .react-show-pw { align-items: center; gap: 8px; font-size: 12px !important; font-weight: 500 !important; color: var(--mu) !important; cursor: pointer; }
 .react-show-pw input { width: 16px; min-height: 16px; height: 16px; padding: 0; margin: 0; border-radius: 4px; cursor: pointer; }
-.react-notice { margin: 10px 0; padding: 11px 13px; border-radius: 9px; font-size: 13px; }
-.react-notice.ok { background: color-mix(in srgb, var(--ok) 13%, var(--card)); color: var(--ok); }
-.react-notice.error { background: color-mix(in srgb, var(--ko) 12%, var(--card)); color: var(--ko); }
-.react-notice.info { background: var(--pr2); color: var(--pr); }
+@keyframes reactNoticeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.react-notice {
+  position: relative;
+  margin: 12px 0;
+  padding: 13px 16px 13px 44px;
+  border: 1px solid var(--bd);
+  border-left: 4px solid var(--pr);
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--tx);
+  box-shadow: 0 2px 10px rgba(15, 31, 58, 0.05);
+  overflow-wrap: anywhere;
+  animation: reactNoticeIn 0.18s ease-out;
+}
+.react-notice::before {
+  content: "i";
+  position: absolute;
+  left: 14px;
+  top: 13px;
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--pf);
+  background: var(--pr);
+}
+.react-notice p {
+  margin: 0;
+}
+.react-notice p + p {
+  margin-top: 6px;
+}
+.react-notice.ok {
+  border-color: color-mix(in srgb, var(--ok) 28%, var(--bd));
+  border-left-color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 8%, var(--card));
+  color: color-mix(in srgb, var(--ok) 85%, var(--tx));
+}
+.react-notice.ok::before {
+  content: "✓";
+  background: var(--ok);
+}
+.react-notice.error {
+  border-color: color-mix(in srgb, var(--ko) 32%, var(--bd));
+  border-left-color: var(--ko);
+  background: color-mix(in srgb, var(--ko) 8%, var(--card));
+  color: color-mix(in srgb, var(--ko) 88%, var(--tx));
+}
+.react-notice.error::before {
+  content: "!";
+  background: var(--ko);
+}
+.react-notice.info {
+  border-color: color-mix(in srgb, var(--pr) 26%, var(--bd));
+  border-left-color: var(--pr);
+  background: color-mix(in srgb, var(--pr) 7%, var(--card));
+  color: color-mix(in srgb, var(--pr) 82%, var(--tx));
+}
+.react-notice.info::before {
+  content: "i";
+  background: var(--pr);
+}
+.react-notice.ok b,
+.react-notice.ok strong {
+  color: var(--ok);
+}
+.react-notice.error b,
+.react-notice.error strong {
+  color: var(--ko);
+}
+.react-notice.info b,
+.react-notice.info strong {
+  color: var(--pr);
+}
+:root[data-theme="dark"] .react-notice {
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .react-notice {
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .react-notice,
+  .react-field-error {
+    animation: none;
+  }
+}
 
 .react-modal-backdrop {
   position: fixed;
