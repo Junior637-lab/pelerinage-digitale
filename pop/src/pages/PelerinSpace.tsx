@@ -10,6 +10,7 @@ import {
   formatPhone,
   isValidSenegalPhone,
   normalizePhone,
+  resolvePilgrimageKey,
   type CebRecord,
   type PilgrimRecord,
 } from "../domain";
@@ -720,8 +721,9 @@ export function PelerinRegistrationPage() {
       .then(({ data }) => setCebs((data || []) as CebRecord[]));
   }, [parishId]);
 
-  const formKind = activeCampaign ? PILGRIMAGES[activeCampaign.pel].form : "long";
-  const isPopenguine = activeCampaign?.pel === "POPENGUINE";
+  const effectivePel = activeCampaign ? resolvePilgrimageKey(activeCampaign.pel, activeCampaign.title) : "POPENGUINE";
+  const formKind = PILGRIMAGES[effectivePel].form;
+  const isPopenguine = effectivePel === "POPENGUINE";
   const isShortForm = formKind === "short";
   const isChildrenForm = formKind === "children";
   const supportsCasamanceRegions = isShortForm; // JMJ & Témento : Ziguinchor, Sédhiou, Kolda
@@ -1023,7 +1025,7 @@ export function PelerinRegistrationPage() {
             parT: region === "Ziguinchor" ? "" : geoParish.trim(),
           }
         : undefined;
-      const code = `${PILGRIMAGES[activeCampaign.pel].prefix}-${activeCampaign.edition_year}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+      const code = `${PILGRIMAGES[effectivePel].prefix}-${activeCampaign.edition_year}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
       const amount = Math.max(1, Math.round(totalAmount));
       const nowIso = new Date().toISOString();
       const contactPhone = normalizePhone(tel || ttel || emergencyPhone);
@@ -1071,7 +1073,7 @@ export function PelerinRegistrationPage() {
         code,
         user_id: user.id,
         campaign_id: activeCampaign.id,
-        pel: activeCampaign.pel,
+        pel: effectivePel,
         ed: activeCampaign.edition_year,
         nom: nom.trim().toUpperCase(),
         prenom: prenom.trim(),
@@ -1112,7 +1114,7 @@ export function PelerinRegistrationPage() {
         code,
         uid: user.id,
         campaignId: activeCampaign.id,
-        pel: activeCampaign.pel,
+        pel: effectivePel,
         ed: activeCampaign.edition_year,
         nom: nom.trim().toUpperCase(),
         prenom: prenom.trim(),
@@ -1171,7 +1173,7 @@ export function PelerinRegistrationPage() {
         </span>
         <h1>Inscription au pèlerinage</h1>
         <p className="mu">
-          Lieu : <b>{pilgrimageDestinationLabel(activeCampaign.pel)}</b> · Transport : <b>{allowsBoat ? "Bus ou Bateau" : "Bus uniquement"}</b>
+          Lieu : <b>{pilgrimageDestinationLabel(effectivePel)}</b> · Transport : <b>{allowsBoat ? "Bus ou Bateau" : "Bus uniquement"}</b>
           <br />
           Étape {currentIndex + 1} sur {visibleSteps.length} — Montant actuel : <b>{formatMoney(totalAmount)}</b>.
           Votre badge officiel sera généré dès la confirmation.
@@ -1220,12 +1222,12 @@ export function PelerinRegistrationPage() {
             <>
               {supportsCasamanceRegions && (
                 <div className="react-notice info" style={{ margin: 0 }}>
-                  Ce pèlerinage se tient en <b>Casamance</b> ({pilgrimageDestinationLabel(activeCampaign.pel)}). Sélectionnez votre région d’origine.
+                  Ce pèlerinage se tient en <b>Casamance</b> ({pilgrimageDestinationLabel(effectivePel)}). Sélectionnez votre région d’origine.
                 </div>
               )}
               {isChildrenForm && (
                 <div className="react-notice info" style={{ margin: 0 }}>
-                  Destination : <b>{pilgrimageDestinationLabel(activeCampaign.pel)}</b>. Choisissez la paroisse et la CEB de l’enfant dans le diocèse de Ziguinchor.
+                  Destination : <b>{pilgrimageDestinationLabel(effectivePel)}</b>. Choisissez la paroisse et la CEB de l’enfant dans le diocèse de Ziguinchor.
                 </div>
               )}
               {supportsCasamanceRegions && (
@@ -1760,7 +1762,7 @@ export function PelerinRegistrationPage() {
               <table className="rc react-recap-table">
                 <tbody>
                   <tr><td>Pèlerinage</td><td><b>{activeCampaign.title}</b> ({activeCampaign.edition_year})</td></tr>
-                  <tr><td>Lieu</td><td>{pilgrimageDestinationLabel(activeCampaign.pel)}</td></tr>
+                  <tr><td>Lieu</td><td>{pilgrimageDestinationLabel(effectivePel)}</td></tr>
                   {supportsCasamanceRegions && <tr><td>Région d’origine</td><td>Région de {region}</td></tr>}
                   <tr>
                     <td>Diocèse / Doyenné</td>

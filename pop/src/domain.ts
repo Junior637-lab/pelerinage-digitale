@@ -61,6 +61,29 @@ export const CASAMANCE_REGIONS = ["Ziguinchor", "Sédhiou", "Kolda"] as const;
 export type CasamanceRegion = (typeof CASAMANCE_REGIONS)[number];
 
 export type PilgrimageKey = keyof typeof PILGRIMAGES;
+
+export function resolvePilgrimageKey(
+  pel: PilgrimageKey,
+  campaignTitle?: string | null,
+): PilgrimageKey {
+  if (pel !== "POPENGUINE" || !campaignTitle) return pel;
+  const normalized = campaignTitle
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  if (normalized.includes("enfant") || normalized.includes("elinkine")) return "ENFANTS";
+  if (normalized.includes("jmj") || normalized.includes("jeunesse")) return "JMJ";
+  if (normalized.includes("temento")) return "TEMENTO";
+  return pel;
+}
+
+export function formatBadgeReference(code: string, pel: PilgrimageKey): string {
+  const expectedPrefix = PILGRIMAGES[pel]?.prefix || "POP-ZIG";
+  if (pel !== "POPENGUINE" && code.startsWith("POP-ZIG-")) {
+    return `${expectedPrefix}-${code.slice("POP-ZIG-".length)}`;
+  }
+  return code;
+}
 export type UserRole = "admin" | "paroisse" | "responsable_ceb" | "pelerin";
 export type RegistrationStatus =
   | "brouillon"
