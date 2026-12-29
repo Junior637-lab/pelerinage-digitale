@@ -796,14 +796,29 @@ export function RegistrationPage() {
     image.src = source;
   }
 
-  const steps = [
-    { t: "Identité", k: "id" },
-    { t: "Paroisse & contact", k: "par" },
-    { t: "Transport & santé", k: "tr" },
-    ...(age !== null && age < 18 ? [{ t: "Autorisation parentale", k: "auth" }] : []),
-    { t: "Photo & pièce", k: "photo" },
-    { t: "Paiement & confirmation", k: "pay" },
-  ];
+  const steps = item.form === "long"
+    ? [
+        { t: "Identité", k: "id" },
+        { t: "Paroisse & contact", k: "par" },
+        { t: "Transport & santé", k: "tr" },
+        ...(age !== null && age < 18 ? [{ t: "Autorisation parentale", k: "auth" }] : []),
+        { t: "Photo & pièce", k: "photo" },
+        { t: "Paiement & confirmation", k: "pay" },
+      ]
+    : item.form === "children"
+      ? [
+          { t: "Identité de l’enfant", k: "id" },
+          { t: "Paroisse & urgence", k: "par" },
+          ...(age !== null && age < 18 ? [{ t: "Autorisation parentale", k: "auth" }] : []),
+          { t: "Photo", k: "photo" },
+          { t: "Paiement & confirmation", k: "pay" },
+        ]
+      : [
+          { t: "Identité", k: "id" },
+          { t: "Paroisse & urgence", k: "par" },
+          { t: "Photo", k: "photo" },
+          { t: "Paiement & confirmation", k: "pay" },
+        ];
   const pos = Math.min(step, steps.length - 1);
 
   function validateStep(index: number): string | null {
@@ -814,7 +829,13 @@ export function RegistrationPage() {
       if (age !== null && (age < 0 || age > 110 || (pilgrimage === "ENFANTS" && (age < 5 || age > 18)))) {
         return pilgrimage === "ENFANTS" ? "Le pèlerinage des enfants accueille les participants de 5 à 18 ans." : "La date de naissance n’est pas valide.";
       }
-      if (!isValidSenegalPhone(form.tel)) return "Saisissez un numéro de téléphone sénégalais valide.";
+      if (item.form === "children") {
+        const needsOwnPhone = age !== null && age >= 18;
+        if (needsOwnPhone && !isValidSenegalPhone(form.tel)) return "Le téléphone est obligatoire pour un participant de 18 ans.";
+        if (form.tel.trim() && !isValidSenegalPhone(form.tel)) return "Saisissez un numéro de téléphone sénégalais valide.";
+      } else if (!isValidSenegalPhone(form.tel)) {
+        return "Saisissez un numéro de téléphone sénégalais valide.";
+      }
     }
     if (key === "par") {
       if (!form.parish) return "Choisissez votre paroisse.";
@@ -964,7 +985,7 @@ export function RegistrationPage() {
     <div className="react-page react-content">
       <PageTitle eyebrow="FORMULAIRE D’INSCRIPTION" title="Préparer votre pèlerinage" detail="Parcours guidé, étape par étape. Votre brouillon est enregistré automatiquement sur cet appareil." />
       <Card className="react-form-card">
-        <div className="chip">{item.icon} <b>{item.name}</b> · Édition {year}</div>
+        <div className="chip"><b>{item.name}</b> · {item.place} · Édition {year}</div>
         <div className="react-steps-bar" aria-label="Progression de l'inscription">
           {steps.map((s, i) => <div key={s.k} className={`react-step-pill ${i === pos ? "active" : i < pos ? "done" : ""}`}>{i + 1}. {s.t}</div>)}
         </div>
@@ -973,25 +994,39 @@ export function RegistrationPage() {
         {!admission.open && <NoticeBox notice={{ kind: "error", text: admission.message }} />}
         <form className="react-form" onSubmit={(event) => void submit(event)}>
           {steps[pos].k === "id" && <>
+            {item.form === "children" && (
+              <div className="react-notice info" style={{ margin: 0 }}>
+                Le pèlerinage des enfants accueille les participants de <b>5 à 18 ans</b>.
+              </div>
+            )}
             <div className="react-form-row">
-              <label>Prénom *<input autoComplete="given-name" required value={form.prenom} onChange={(event) => update("prenom", event.target.value)} /></label>
-              <label>Nom *<input autoComplete="family-name" required value={form.nom} onChange={(event) => update("nom", event.target.value)} /></label>
+              <label>{item.form === "children" ? "Prénom de l’enfant *" : "Prénom *"}<input autoComplete="given-name" required value={form.prenom} onChange={(event) => update("prenom", event.target.value)} /></label>
+              <label>{item.form === "children" ? "Nom de l’enfant *" : "Nom *"}<input autoComplete="family-name" required value={form.nom} onChange={(event) => update("nom", event.target.value)} /></label>
             </div>
             <div className="react-form-row">
               <label>Date de naissance *<input type="date" required value={form.dob} onChange={(event) => update("dob", event.target.value)} /></label>
-              <label>Sexe<select value={form.sexe} onChange={(event) => update("sexe", event.target.value)}><option value="">Non précisé</option><option value="F">Féminin</option><option value="M">Masculin</option></select></label>
+              <label>Sexe<select value={form.sexe} onChange={(event) => update("sexe", event.target.value)}><option value="">Non précisé</option><option value="F">{item.form === "children" ? "Fille" : "Féminin"}</option><option value="M">{item.form === "children" ? "Garçon" : "Masculin"}</option></select></label>
             </div>
             {age !== null && <p className="mu">Âge à l’édition {year} : {age} ans</p>}
-            <div className="react-form-row">
-              <label>Téléphone *<input type="tel" autoComplete="tel" required value={form.tel} onChange={(event) => update("tel", event.target.value)} placeholder="77 123 45 67" /></label>
-              <label>E-mail<input type="email" autoComplete="email" value={form.email} onChange={(event) => update("email", event.target.value)} /></label>
-            </div>
-            <label>WhatsApp (facultatif)<input type="tel" value={form.whatsapp} onChange={(event) => update("whatsapp", event.target.value)} /></label>
+            {item.form === "long" ? (
+              <>
+                <div className="react-form-row">
+                  <label>Téléphone *<input type="tel" autoComplete="tel" required value={form.tel} onChange={(event) => update("tel", event.target.value)} placeholder="77 123 45 67" /></label>
+                  <label>E-mail<input type="email" autoComplete="email" value={form.email} onChange={(event) => update("email", event.target.value)} /></label>
+                </div>
+                <label>WhatsApp (facultatif)<input type="tel" value={form.whatsapp} onChange={(event) => update("whatsapp", event.target.value)} /></label>
+              </>
+            ) : (
+              <label>
+                {item.form === "children" ? "Téléphone (obligatoire si 18 ans)" : "Téléphone *"}
+                <input type="tel" autoComplete="tel" required={item.form !== "children" || (age !== null && age >= 18)} value={form.tel} onChange={(event) => update("tel", event.target.value)} placeholder="77 123 45 67" />
+              </label>
+            )}
           </>}
 
           {steps[pos].k === "par" && <>
             <label>Paroisse *<select required value={form.parish} onChange={(event) => setForm((current) => ({ ...current, parish: event.target.value, ceb: "", cebId: "" }))}><option value="">Choisir une paroisse</option>{PARISHES.map((parish) => <option key={parish.id} value={parish.id}>{parish.name} — {parish.locality}</option>)}</select></label>
-            <label>Quartier ou adresse<input value={form.address} onChange={(event) => update("address", event.target.value)} /></label>
+            {item.form === "long" && <label>Quartier ou adresse<input value={form.address} onChange={(event) => update("address", event.target.value)} /></label>}
             {pilgrimage === "POPENGUINE" && <label>Doyenné
               <select value={form.deanery} onChange={(event) => update("deanery", event.target.value)}>
                 <option value="">Choisir</option>{Array.from(new Set(PARISHES.map((parish) => parish.deanery))).map((deanery) => <option key={deanery}>{deanery}</option>)}
@@ -1016,7 +1051,13 @@ export function RegistrationPage() {
             </label>
             {cebLoading && <p className="mu">Chargement des suggestions de CEB…</p>}
             {cebError && <p className="react-notice error" role="alert">{cebError}</p>}
-            <label>Groupe, mouvement ou association (facultatif)<input value={form.group} onChange={(event) => update("group", event.target.value)} /></label>
+            {item.form === "long" ? (
+              <label>Groupe, mouvement ou association (facultatif)<input value={form.group} onChange={(event) => update("group", event.target.value)} /></label>
+            ) : (
+              <div className="react-notice info" style={{ margin: 0 }}>
+                Transport : <b>Bus uniquement</b> (imposé pour ce pèlerinage).
+              </div>
+            )}
             <div className="react-form-row">
               <label>Nom du contact d'urgence *<input required value={form.emergency} onChange={(event) => update("emergency", event.target.value)} /></label>
               <label>Téléphone d'urgence *<input type="tel" required value={form.emergencyPhone} onChange={(event) => update("emergencyPhone", event.target.value)} placeholder="77 123 45 67" /></label>
@@ -1067,11 +1108,15 @@ export function RegistrationPage() {
 
           {steps[pos].k === "photo" && <>
             {requiredPhoto && <label>Photo pour le badge *<input type="file" accept="image/*" capture="user" onChange={(event) => void choosePhoto(event.target.files?.[0])} />{form.photo && <img className="react-photo-preview" src={form.photo} alt="Aperçu de la photo d’inscription" />}</label>}
-            <div className="react-form-row">
-              <label>Pièce d’identité {identityRequired ? "*" : "(facultatif)"}<select required={identityRequired} value={form.piece} onChange={(event) => update("piece", event.target.value)}><option value="">Choisir un document</option><option value="cni">Carte nationale d’identité</option><option value="passeport">Passeport</option><option value="autre">Autre</option></select></label>
-              <label>Numéro de pièce {identityRequired ? "*" : "(facultatif)"}<input required={identityRequired} value={form.pieceNumber} onChange={(event) => update("pieceNumber", event.target.value)} /></label>
-            </div>
-            {identityRequired && <p className="mu">La pièce d’identité est obligatoire pour le transport en bateau (Popenguine).</p>}
+            {item.form === "long" && (
+              <>
+                <div className="react-form-row">
+                  <label>Pièce d’identité {identityRequired ? "*" : "(facultatif)"}<select required={identityRequired} value={form.piece} onChange={(event) => update("piece", event.target.value)}><option value="">Choisir un document</option><option value="cni">Carte nationale d’identité</option><option value="passeport">Passeport</option><option value="autre">Autre</option></select></label>
+                  <label>Numéro de pièce {identityRequired ? "*" : "(facultatif)"}<input required={identityRequired} value={form.pieceNumber} onChange={(event) => update("pieceNumber", event.target.value)} /></label>
+                </div>
+                {identityRequired && <p className="mu">La pièce d’identité est obligatoire pour le transport en bateau (Popenguine).</p>}
+              </>
+            )}
           </>}
 
           {steps[pos].k === "pay" && <>

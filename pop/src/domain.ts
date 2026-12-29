@@ -57,6 +57,9 @@ export const PILGRIMAGES = {
   },
 } as const;
 
+export const CASAMANCE_REGIONS = ["Ziguinchor", "Sédhiou", "Kolda"] as const;
+export type CasamanceRegion = (typeof CASAMANCE_REGIONS)[number];
+
 export type PilgrimageKey = keyof typeof PILGRIMAGES;
 export type UserRole = "admin" | "paroisse" | "responsable_ceb" | "pelerin";
 export type RegistrationStatus =

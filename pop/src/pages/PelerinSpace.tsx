@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { useApp } from "../AppContext";
 import {
+  CASAMANCE_REGIONS,
   PARISHES,
   PILGRIMAGES,
   calculateAge,
@@ -160,7 +161,7 @@ export function PelerinDashboardPage() {
       <div className="react-page-title">
         <span className="react-eyebrow">ESPACE PÈLERIN</span>
         <h1>Bienvenue, {user?.prenom || user?.nom}</h1>
-        <p className="mu">Consultez l’état de votre inscription au pèlerinage de Popenguine, gérez votre photo de badge et suivez vos paiements Wave / Orange Money.</p>
+        <p className="mu">Consultez l’état de votre inscription{activeCampaign ? ` à « ${activeCampaign.title} »` : " au pèlerinage"}, gérez votre photo de badge et suivez vos paiements Wave / Orange Money.</p>
       </div>
 
       {notice && <div className={`react-notice ${notice.kind}`} role="status">{notice.text}</div>}
@@ -614,12 +615,22 @@ function ageBracketLabel(age: number): string {
   return "3e âge (50 ans et plus)";
 }
 
+function pilgrimageDestinationLabel(pel: keyof typeof PILGRIMAGES): string {
+  if (pel === "POPENGUINE") return "Popenguine (région de Thiès · près de Dakar)";
+  if (pel === "JMJ") return "Kafountine / Ziguinchor (Casamance)";
+  if (pel === "TEMENTO") return "Sanctuaire Notre-Dame de la Paix, Témento (région de Sédhiou · Casamance)";
+  return "Sanctuaire Notre-Dame de la Mission, Élinkine (Oussouye · Basse-Casamance)";
+}
+
 export function PelerinRegistrationPage() {
   const { user, activeCampaign, records, meta, syncMyRecords } = useApp();
   const [stepId, setStepId] = useState<RegStepId>("struct");
   const [cebs, setCebs] = useState<CebRecord[]>([]);
 
-  // Étape 1 — Structure ecclésiale
+  // Étape 1 — Structure ecclésiale / Provenance en Casamance
+  const [region, setRegion] = useState<string>("Ziguinchor");
+  const [geoDio, setGeoDio] = useState("");
+  const [geoParish, setGeoParish] = useState("");
   const [deanery, setDeanery] = useState("");
   const [parishId, setParishId] = useState("");
   const [cebName, setCebName] = useState("");
@@ -709,11 +720,23 @@ export function PelerinRegistrationPage() {
       .then(({ data }) => setCebs((data || []) as CebRecord[]));
   }, [parishId]);
 
+  const formKind = activeCampaign ? PILGRIMAGES[activeCampaign.pel].form : "long";
+  const isPopenguine = activeCampaign?.pel === "POPENGUINE";
+  const isShortForm = formKind === "short";
+  const isChildrenForm = formKind === "children";
+  const supportsCasamanceRegions = isShortForm; // JMJ & Témento : Ziguinchor, Sédhiou, Kolda
+  const isOutsideZiguinchor = supportsCasamanceRegions && region !== "Ziguinchor";
   const computedAge = activeCampaign && dob ? calculateAge(dob, activeCampaign.edition_year) : null;
   const isMinor = computedAge !== null && computedAge < 18;
   const isChildUnder12 = computedAge !== null && computedAge < 12;
-  const allowsBoat = activeCampaign?.pel === "POPENGUINE";
+  const allowsBoat = isPopenguine;
   const effectiveTransport: "bus" | "bateau" = allowsBoat ? transport : "bus";
+
+  useEffect(() => {
+    if (!supportsCasamanceRegions && region !== "Ziguinchor") {
+      setRegion("Ziguinchor");
+    }
+  }, [supportsCasamanceRegions, region]);
 
   useEffect(() => {
     if (!allowsBoat && transport !== "bus") {
@@ -722,32 +745,40 @@ export function PelerinRegistrationPage() {
   }, [allowsBoat, transport]);
 
   const visibleSteps = useMemo(() => {
-    const formKind = activeCampaign ? PILGRIMAGES[activeCampaign.pel].form : "long";
     const base: Array<{ id: RegStepId; title: string; subtitle: string }> =
-      formKind === "children"
+      isChildrenForm
         ? [
             { id: "perso", title: "Identité de l’enfant", subtitle: "Informations de l’enfant (5 à 18 ans)." },
-            { id: "struct", title: "Structure ecclésiale", subtitle: "Paroisse et CEB d’origine." },
+            { id: "struct", title: "Paroisse & CEB", subtitle: "Paroisse et CEB de l’enfant (transport en bus)." },
             ...(isMinor ? [{ id: "tut" as const, title: "Autorisation parentale", subtitle: "Accord obligatoire du parent ou tuteur légal." }] : []),
             { id: "urg", title: "Contact d’urgence", subtitle: "Personne joignable en cas de besoin." },
-            { id: "photo", title: "Photo du badge", subtitle: "Photo d’identité imprimée sur votre badge officiel." },
+            { id: "photo", title: "Photo du badge", subtitle: "Photo d’identité imprimée sur le badge officiel." },
             { id: "pay", title: "Paiement obligatoire", subtitle: "Wave ou Orange Money avant la confirmation." },
-            { id: "recap", title: "Confirmation", subtitle: "Vérifiez vos informations avant de générer votre badge." },
+            { id: "recap", title: "Validation", subtitle: "Vérifiez vos informations avant de générer le badge." },
           ]
-        : [
-            { id: "struct", title: "Structure ecclésiale", subtitle: "Choisissez votre doyenné, votre paroisse et votre CEB." },
-            { id: "perso", title: "Informations personnelles", subtitle: "Votre identité et vos coordonnées." },
-            { id: "transport", title: allowsBoat ? "Transport vers Dakar" : "Transport et options", subtitle: allowsBoat ? "Choix du bateau ou du bus et options logistiques." : "Transport en bus uniquement et options logistiques." },
-            { id: "besoins", title: "Besoins particuliers", subtitle: "Assistance éventuelle et indications utiles." },
-            { id: "urg", title: "Contact d’urgence", subtitle: "Personne à prévenir pendant le pèlerinage." },
-            ...(isMinor ? [{ id: "tut" as const, title: "Autorisation du représentant légal", subtitle: "Obligatoire pour les pèlerins de moins de 18 ans." }] : []),
-            { id: "photo", title: "Photo du badge", subtitle: "Votre photo figure sur votre badge officiel." },
-            { id: "docs", title: "Pièce d’identité (facultatif)", subtitle: "Informations réservées aux personnes habilitées." },
-            { id: "pay", title: "Paiement obligatoire", subtitle: "Règlement via Wave ou Orange Money." },
-            { id: "recap", title: "Confirmation", subtitle: "Relisez votre dossier avant l’envoi et la génération du badge." },
-          ];
+        : isShortForm
+          ? [
+              { id: "perso", title: "Identité", subtitle: "Inscription rapide : vos informations essentielles." },
+              { id: "struct", title: "Votre paroisse", subtitle: "Paroisse et CEB d’origine (transport en bus)." },
+              { id: "urg", title: "Contact d’urgence", subtitle: "Personne à prévenir pendant le pèlerinage." },
+              { id: "photo", title: "Photo du badge", subtitle: "Photo d’identité imprimée sur votre badge officiel." },
+              { id: "pay", title: "Paiement obligatoire", subtitle: "Règlement via Wave ou Orange Money." },
+              { id: "recap", title: "Validation", subtitle: "Relisez votre dossier avant la génération du badge." },
+            ]
+          : [
+              { id: "struct", title: "Structure ecclésiale", subtitle: "Choisissez votre doyenné, votre paroisse et votre CEB." },
+              { id: "perso", title: "Informations personnelles", subtitle: "Votre identité et vos coordonnées." },
+              { id: "transport", title: allowsBoat ? "Transport vers Dakar" : "Transport et options", subtitle: allowsBoat ? "Choix du bateau ou du bus et options logistiques." : "Transport en bus uniquement et options logistiques." },
+              { id: "besoins", title: "Besoins particuliers", subtitle: "Assistance éventuelle et indications utiles." },
+              { id: "urg", title: "Contact d’urgence", subtitle: "Personne à prévenir pendant le pèlerinage." },
+              ...(isMinor ? [{ id: "tut" as const, title: "Autorisation du représentant légal", subtitle: "Obligatoire pour les pèlerins de moins de 18 ans." }] : []),
+              { id: "photo", title: "Photo du badge", subtitle: "Votre photo figure sur votre badge officiel." },
+              { id: "docs", title: allowsBoat && effectiveTransport === "bateau" ? "Pièce d’identité (obligatoire en bateau)" : "Pièce d’identité (facultatif)", subtitle: allowsBoat && effectiveTransport === "bateau" ? "Obligatoire pour l’embarquement en bateau vers Dakar." : "Informations réservées aux personnes habilitées." },
+              { id: "pay", title: "Paiement obligatoire", subtitle: "Règlement via Wave ou Orange Money." },
+              { id: "recap", title: "Confirmation", subtitle: "Relisez votre dossier avant l’envoi et la génération du badge." },
+            ];
     return base;
-  }, [activeCampaign, isMinor, allowsBoat]);
+  }, [isChildrenForm, isShortForm, isMinor, allowsBoat, effectiveTransport]);
 
   const currentIndex = Math.max(0, visibleSteps.findIndex((s) => s.id === stepId));
   const currentStep = visibleSteps[currentIndex] || visibleSteps[0];
@@ -847,8 +878,14 @@ export function PelerinRegistrationPage() {
     const emailRe = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
     if (id === "struct") {
-      if (!parishId) errs.parishId = "Choisissez votre paroisse.";
-      if (cebName.trim().length < 2) errs.cebName = "Saisissez ou choisissez le nom de votre CEB.";
+      if (isOutsideZiguinchor) {
+        if (geoDio.trim().length < 2) errs.geoDio = "Indiquez votre diocèse ou doyenné.";
+        if (geoParish.trim().length < 2) errs.geoParish = "Indiquez le nom de votre paroisse.";
+        if (cebName.trim().length < 2) errs.cebName = "Saisissez le nom de votre CEB.";
+      } else {
+        if (!parishId) errs.parishId = "Choisissez votre paroisse.";
+        if (cebName.trim().length < 2) errs.cebName = "Saisissez ou choisissez le nom de votre CEB.";
+      }
     }
 
     if (id === "perso") {
@@ -859,14 +896,30 @@ export function PelerinRegistrationPage() {
       } else {
         const a = calculateAge(dob, activeCampaign!.edition_year);
         if (a === null || a < 0 || a > 110) errs.dob = "Date de naissance invalide.";
-        else if (PILGRIMAGES[activeCampaign!.pel].form === "children" && (a < 5 || a > 18)) {
+        else if (isChildrenForm && (a < 5 || a > 18)) {
           errs.dob = `Ce pèlerinage accueille les enfants de 5 à 18 ans (âge calculé : ${a} ans).`;
         }
       }
-      if (!isValidSenegalPhone(tel)) errs.tel = "Saisissez un numéro de téléphone sénégalais valide (ex : 77 123 45 67).";
-      if (wa.trim() && !isValidSenegalPhone(wa)) errs.wa = "Numéro WhatsApp invalide.";
-      if (loc.trim().length < 2) errs.loc = "Indiquez votre quartier ou adresse.";
-      if (email.trim() && !emailRe.test(email.trim())) errs.email = "Adresse e-mail invalide.";
+      if (isChildrenForm) {
+        const needsOwnPhone = computedAge !== null && computedAge >= 18;
+        if (needsOwnPhone && !isValidSenegalPhone(tel)) {
+          errs.tel = "Le téléphone est obligatoire pour un participant de 18 ans (ex : 77 123 45 67).";
+        } else if (tel.trim() && !isValidSenegalPhone(tel)) {
+          errs.tel = "Saisissez un numéro de téléphone sénégalais valide (ex : 77 123 45 67).";
+        }
+      } else if (isShortForm) {
+        if (!isValidSenegalPhone(tel)) errs.tel = "Saisissez un numéro de téléphone sénégalais valide (ex : 77 123 45 67).";
+      } else {
+        if (!isValidSenegalPhone(tel)) errs.tel = "Saisissez un numéro de téléphone sénégalais valide (ex : 77 123 45 67).";
+        if (wa.trim() && !isValidSenegalPhone(wa)) errs.wa = "Numéro WhatsApp invalide.";
+        if (loc.trim().length < 2) errs.loc = "Indiquez votre quartier ou adresse.";
+        if (email.trim() && !emailRe.test(email.trim())) errs.email = "Adresse e-mail invalide.";
+      }
+    }
+
+    if (id === "docs" && allowsBoat && effectiveTransport === "bateau") {
+      if (!piece) errs.piece = "Choisissez le type de pièce d’identité (obligatoire en bateau).";
+      if (pieceNumber.trim().length < 4) errs.pieceNumber = "Saisissez le numéro de la pièce d’identité (obligatoire en bateau).";
     }
 
     if (id === "urg") {
@@ -951,7 +1004,7 @@ export function PelerinRegistrationPage() {
     setNotice(null);
 
     // Re-validate critical steps before final insert
-    for (const st of ["struct", "perso", "urg", ...(isMinor ? ["tut" as const] : []), "photo", "pay"] as RegStepId[]) {
+    for (const st of ["struct", "perso", "urg", ...(isMinor ? ["tut" as const] : []), "photo", "docs", "pay"] as RegStepId[]) {
       if (visibleSteps.some((s) => s.id === st) && !validateStep(st)) {
         setStepId(st);
         return;
@@ -960,14 +1013,24 @@ export function PelerinRegistrationPage() {
 
     setBusy(true);
     try {
-      const resolvedCeb = await ensureCebForParish(Number(parishId), cebName, cebs);
+      const resolvedCeb = isOutsideZiguinchor
+        ? { id: 0, nom: cebName.trim().replace(/\s+/g, " ") }
+        : await ensureCebForParish(Number(parishId), cebName, cebs);
+      const geoPayload = supportsCasamanceRegions
+        ? {
+            region,
+            dio: region === "Ziguinchor" ? "Diocèse de Ziguinchor" : geoDio.trim(),
+            parT: region === "Ziguinchor" ? "" : geoParish.trim(),
+          }
+        : undefined;
       const code = `${PILGRIMAGES[activeCampaign.pel].prefix}-${activeCampaign.edition_year}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
       const amount = Math.max(1, Math.round(totalAmount));
       const nowIso = new Date().toISOString();
+      const contactPhone = normalizePhone(tel || ttel || emergencyPhone);
       const dpayPayload = {
         mode: payMode,
         ref: payRef.trim(),
-        payer: normalizePhone(payPayer || tel),
+        payer: normalizePhone(payPayer || contactPhone),
         amount,
         numberId: activePaymentSlot?.id || 0,
         number: activePaymentSlot?.num || "",
@@ -1014,21 +1077,22 @@ export function PelerinRegistrationPage() {
         prenom: prenom.trim(),
         sexe,
         dob,
-        tel: normalizePhone(tel),
-        wa: wa.trim() ? normalizePhone(wa) : "",
-        loc: loc.trim(),
-        email: (email || user.email || "").trim().toLowerCase(),
-        parish_id: Number(parishId),
-        ceb_id: resolvedCeb.id,
+        tel: contactPhone,
+        wa: formKind === "long" && wa.trim() ? normalizePhone(wa) : "",
+        loc: formKind === "long" ? loc.trim() : "",
+        email: formKind === "long" ? (email || user.email || "").trim().toLowerCase() : (user.email || "").trim().toLowerCase(),
+        parish_id: isOutsideZiguinchor ? null : Number(parishId),
+        ceb_id: isOutsideZiguinchor ? null : resolvedCeb.id,
         ceb: resolvedCeb.nom,
-        groupe: groupe.trim(),
+        geo: geoPayload || null,
+        groupe: formKind === "long" ? groupe.trim() : "",
         transport: effectiveTransport,
-        heb,
-        repas,
-        mob,
-        enf,
-        allerg: allerg.trim(),
-        trait: trait.trim(),
+        heb: formKind === "long" ? heb : false,
+        repas: formKind === "long" ? repas : false,
+        mob: formKind === "long" ? mob : false,
+        enf: formKind === "long" ? enf : false,
+        allerg: formKind === "long" ? allerg.trim() : "",
+        trait: formKind === "long" ? trait.trim() : "",
         cu: emergency.trim(),
         culien: emergencyLink.trim(),
         cutel: normalizePhone(emergencyPhone),
@@ -1054,21 +1118,22 @@ export function PelerinRegistrationPage() {
         prenom: prenom.trim(),
         sexe,
         dob,
-        tel: normalizePhone(tel),
-        wa: wa.trim() ? normalizePhone(wa) : undefined,
-        loc: loc.trim() || undefined,
-        email: (email || user.email || "").trim().toLowerCase(),
-        par: Number(parishId),
-        cebId: resolvedCeb.id,
+        tel: contactPhone,
+        wa: formKind === "long" && wa.trim() ? normalizePhone(wa) : undefined,
+        loc: formKind === "long" && loc.trim() ? loc.trim() : undefined,
+        email: (formKind === "long" ? email || user.email || "" : user.email || "").trim().toLowerCase(),
+        par: isOutsideZiguinchor ? 0 : Number(parishId),
+        cebId: isOutsideZiguinchor ? undefined : resolvedCeb.id,
         ceb: resolvedCeb.nom,
-        groupe: groupe.trim() || undefined,
+        geo: geoPayload,
+        groupe: formKind === "long" && groupe.trim() ? groupe.trim() : undefined,
         transport: effectiveTransport,
-        heb,
-        repas,
-        mob,
-        enf,
-        allerg: allerg.trim() || undefined,
-        trait: trait.trim() || undefined,
+        heb: formKind === "long" ? heb : false,
+        repas: formKind === "long" ? repas : false,
+        mob: formKind === "long" ? mob : false,
+        enf: formKind === "long" ? enf : false,
+        allerg: formKind === "long" && allerg.trim() ? allerg.trim() : undefined,
+        trait: formKind === "long" && trait.trim() ? trait.trim() : undefined,
         cu: emergency.trim(),
         culien: emergencyLink.trim(),
         cutel: normalizePhone(emergencyPhone),
@@ -1101,9 +1166,13 @@ export function PelerinRegistrationPage() {
   return (
     <div className="react-page react-content">
       <div className="react-page-title">
-        <span className="react-eyebrow">CAMPAGNE OUVERTE · {activeCampaign.title}</span>
+        <span className="react-eyebrow">
+          CAMPAGNE OUVERTE · {activeCampaign.title} · {isChildrenForm ? "FORMULAIRE ENFANTS (5–18 ANS)" : isShortForm ? "FORMULAIRE RAPIDE" : "FORMULAIRE COMPLET"}
+        </span>
         <h1>Inscription au pèlerinage</h1>
         <p className="mu">
+          Lieu : <b>{pilgrimageDestinationLabel(activeCampaign.pel)}</b> · Transport : <b>{allowsBoat ? "Bus ou Bateau" : "Bus uniquement"}</b>
+          <br />
           Étape {currentIndex + 1} sur {visibleSteps.length} — Montant actuel : <b>{formatMoney(totalAmount)}</b>.
           Votre badge officiel sera généré dès la confirmation.
         </p>
@@ -1149,91 +1218,174 @@ export function PelerinRegistrationPage() {
         <form className="react-form" onSubmit={(e) => void submit(e)} noValidate>
           {currentStep.id === "struct" && (
             <>
-              <div className="react-form-row">
+              {supportsCasamanceRegions && (
+                <div className="react-notice info" style={{ margin: 0 }}>
+                  Ce pèlerinage se tient en <b>Casamance</b> ({pilgrimageDestinationLabel(activeCampaign.pel)}). Sélectionnez votre région d’origine.
+                </div>
+              )}
+              {isChildrenForm && (
+                <div className="react-notice info" style={{ margin: 0 }}>
+                  Destination : <b>{pilgrimageDestinationLabel(activeCampaign.pel)}</b>. Choisissez la paroisse et la CEB de l’enfant dans le diocèse de Ziguinchor.
+                </div>
+              )}
+              {supportsCasamanceRegions && (
                 <label>
-                  Diocèse
-                  <input disabled value="Diocèse de Ziguinchor" />
-                </label>
-                <label>
-                  Doyenné
+                  Région d’origine (Casamance) *
                   <select
-                    value={deanery}
+                    value={region}
                     onChange={(e) => {
-                      setDeanery(e.target.value);
+                      const nextRegion = e.target.value;
+                      setRegion(nextRegion);
                       setParishId("");
+                      setDeanery("");
+                      setGeoDio("");
+                      setGeoParish("");
                       setCebName("");
+                      clearFieldError("parishId");
+                      clearFieldError("geoDio");
+                      clearFieldError("geoParish");
+                      clearFieldError("cebName");
                     }}
                   >
-                    <option value="">Tous les doyennés</option>
-                    {DEANERIES.map((d) => (
-                      <option key={d} value={d}>Doyenné de {d}</option>
+                    {CASAMANCE_REGIONS.map((reg) => (
+                      <option key={reg} value={reg}>Région de {reg}</option>
                     ))}
                   </select>
                 </label>
-              </div>
-              <label>
-                Paroisse * <span className="mu">({filteredParishes.length} paroisses)</span>
-                <select
-                  required
-                  value={parishId}
-                  aria-invalid={Boolean(fieldErrors.parishId)}
-                  onChange={(e) => {
-                    const nextId = e.target.value;
-                    setParishId(nextId);
-                    setCebName("");
-                    const found = PARISHES.find((p) => p.id === Number(nextId));
-                    if (found) setDeanery(found.deanery);
-                    clearFieldError("parishId");
-                    clearFieldError("cebName");
-                  }}
-                >
-                  <option value="">— Choisir votre paroisse —</option>
-                  {DEANERIES.filter((d) => !deanery || d === deanery).map((d) => (
-                    <optgroup key={d} label={`Doyenné de ${d}`}>
-                      {PARISHES.filter((p) => p.deanery === d).map((p) => (
-                        <option key={p.id} value={p.id}>{p.name} — {p.locality}</option>
+              )}
+              {isOutsideZiguinchor ? (
+                <>
+                  <div className="react-form-row">
+                    <label>
+                      Diocèse ou doyenné *
+                      <input
+                        required
+                        value={geoDio}
+                        aria-invalid={Boolean(fieldErrors.geoDio)}
+                        onChange={(e) => { setGeoDio(e.target.value); clearFieldError("geoDio"); }}
+                        placeholder={`Ex : Diocèse de ${region}`}
+                      />
+                    </label>
+                    <label>
+                      Paroisse *
+                      <input
+                        required
+                        value={geoParish}
+                        aria-invalid={Boolean(fieldErrors.geoParish)}
+                        onChange={(e) => { setGeoParish(e.target.value); clearFieldError("geoParish"); }}
+                        placeholder="Nom de votre paroisse"
+                      />
+                    </label>
+                  </div>
+                  {fieldErrors.geoDio && <p className="react-field-error" role="alert">{fieldErrors.geoDio}</p>}
+                  {fieldErrors.geoParish && <p className="react-field-error" role="alert">{fieldErrors.geoParish}</p>}
+                </>
+              ) : (
+                <>
+                  <div className="react-form-row">
+                    <label>
+                      Diocèse
+                      <input disabled value="Diocèse de Ziguinchor" />
+                    </label>
+                    <label>
+                      Doyenné
+                      <select
+                        value={deanery}
+                        onChange={(e) => {
+                          setDeanery(e.target.value);
+                          setParishId("");
+                          setCebName("");
+                        }}
+                      >
+                        <option value="">Tous les doyennés</option>
+                        {DEANERIES.map((d) => (
+                          <option key={d} value={d}>Doyenné de {d}</option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  <label>
+                    Paroisse * <span className="mu">({filteredParishes.length} paroisses)</span>
+                    <select
+                      required
+                      value={parishId}
+                      aria-invalid={Boolean(fieldErrors.parishId)}
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        setParishId(nextId);
+                        setCebName("");
+                        const found = PARISHES.find((p) => p.id === Number(nextId));
+                        if (found) setDeanery(found.deanery);
+                        clearFieldError("parishId");
+                        clearFieldError("cebName");
+                      }}
+                    >
+                      <option value="">— Choisir votre paroisse —</option>
+                      {DEANERIES.filter((d) => !deanery || d === deanery).map((d) => (
+                        <optgroup key={d} label={`Doyenné de ${d}`}>
+                          {PARISHES.filter((p) => p.deanery === d).map((p) => (
+                            <option key={p.id} value={p.id}>{p.name} — {p.locality}</option>
+                          ))}
+                        </optgroup>
                       ))}
-                    </optgroup>
-                  ))}
-                </select>
-              </label>
-              {fieldErrors.parishId && <p className="react-field-error" role="alert">{fieldErrors.parishId}</p>}
+                    </select>
+                  </label>
+                  {fieldErrors.parishId && <p className="react-field-error" role="alert">{fieldErrors.parishId}</p>}
+                </>
+              )}
               <label>
                 CEB (Communauté ecclésiale de base) *
                 <input
                   type="text"
                   required
-                  list="reg-ceb-suggestions"
+                  list={isOutsideZiguinchor ? undefined : "reg-ceb-suggestions"}
                   value={cebName}
                   aria-invalid={Boolean(fieldErrors.cebName)}
                   onChange={(e) => {
                     setCebName(e.target.value);
                     clearFieldError("cebName");
                   }}
-                  placeholder="Choisir ou saisir le nom de la CEB"
+                  placeholder={isOutsideZiguinchor ? "Saisissez le nom de votre CEB" : "Choisir ou saisir le nom de la CEB"}
                 />
-                <datalist id="reg-ceb-suggestions">
-                  {cebs.map((c) => <option key={c.id} value={c.nom} />)}
-                </datalist>
+                {!isOutsideZiguinchor && (
+                  <datalist id="reg-ceb-suggestions">
+                    {cebs.map((c) => <option key={c.id} value={c.nom} />)}
+                  </datalist>
+                )}
               </label>
               {fieldErrors.cebName && <p className="react-field-error" role="alert">{fieldErrors.cebName}</p>}
-              <label>
-                Groupe, mouvement ou association (facultatif)
-                <input value={groupe} onChange={(e) => setGroupe(e.target.value)} placeholder="Ex : Chorale, CV-AV, JEC…" />
-              </label>
-              <p className="react-field-hint">Choisissez directement votre paroisse : le doyenné est renseigné automatiquement.</p>
+              {formKind === "long" ? (
+                <label>
+                  Groupe, mouvement ou association (facultatif)
+                  <input value={groupe} onChange={(e) => setGroupe(e.target.value)} placeholder="Ex : Chorale, CV-AV, JEC…" />
+                </label>
+              ) : (
+                <div className="react-notice info" style={{ margin: 0 }}>
+                  Transport : <b>Bus uniquement</b> (imposé pour ce pèlerinage).
+                </div>
+              )}
+              <p className="react-field-hint">
+                {isOutsideZiguinchor
+                  ? `Inscription interdiocésaine enregistrée pour la région de ${region}.`
+                  : "Choisissez directement votre paroisse : le doyenné est renseigné automatiquement."}
+              </p>
             </>
           )}
 
           {currentStep.id === "perso" && (
             <>
+              {isChildrenForm && (
+                <div className="react-notice info" style={{ margin: 0 }}>
+                  Le pèlerinage des enfants accueille les participants âgés de <b>5 à 18 ans</b>.
+                </div>
+              )}
               <div className="react-form-row">
                 <label>
-                  Prénom *
-                  <input required value={prenom} aria-invalid={Boolean(fieldErrors.prenom)} onChange={(e) => { setPrenom(e.target.value); clearFieldError("prenom"); }} placeholder="Ex : Marie" />
+                  {isChildrenForm ? "Prénom de l’enfant *" : "Prénom *"}
+                  <input required value={prenom} aria-invalid={Boolean(fieldErrors.prenom)} onChange={(e) => { setPrenom(e.target.value); clearFieldError("prenom"); }} placeholder={isChildrenForm ? "Ex : Awa" : "Ex : Marie"} />
                 </label>
                 <label>
-                  Nom *
+                  {isChildrenForm ? "Nom de l’enfant *" : "Nom *"}
                   <input required value={nom} aria-invalid={Boolean(fieldErrors.nom)} onChange={(e) => { setNom(e.target.value); clearFieldError("nom"); }} placeholder="Ex : Diatta" />
                 </label>
               </div>
@@ -1241,10 +1393,10 @@ export function PelerinRegistrationPage() {
               {fieldErrors.nom && <p className="react-field-error" role="alert">{fieldErrors.nom}</p>}
               <div className="react-form-row">
                 <label>
-                  Sexe *
+                  {isChildrenForm ? "Sexe (facultatif)" : isShortForm ? "Sexe (facultatif)" : "Sexe *"}
                   <select value={sexe} onChange={(e) => setSexe(e.target.value as "M" | "F")}>
-                    <option value="M">Masculin</option>
-                    <option value="F">Féminin</option>
+                    <option value="M">{isChildrenForm ? "Garçon" : "Masculin"}</option>
+                    <option value="F">{isChildrenForm ? "Fille" : "Féminin"}</option>
                   </select>
                 </label>
                 <label>
@@ -1255,38 +1407,65 @@ export function PelerinRegistrationPage() {
               {fieldErrors.dob && <p className="react-field-error" role="alert">{fieldErrors.dob}</p>}
               <div className="react-notice info" style={{ margin: 0 }}>
                 {computedAge !== null && computedAge >= 0 ? (
-                  <>
-                    Tranche d’âge : <b>{ageBracketLabel(computedAge)}</b> ({computedAge} ans)
-                    {computedAge < 18 && " — L’étape « Autorisation du représentant légal » sera ajoutée automatiquement."}
-                  </>
+                  isChildrenForm ? (
+                    <>
+                      Âge calculé : <b>{computedAge} ans</b>
+                      {computedAge < 18 && " — L’étape « Autorisation parentale » sera ajoutée automatiquement."}
+                    </>
+                  ) : (
+                    <>
+                      Tranche d’âge : <b>{ageBracketLabel(computedAge)}</b> ({computedAge} ans)
+                      {computedAge < 18 && formKind === "long" && " — L’étape « Autorisation du représentant légal » sera ajoutée automatiquement."}
+                    </>
+                  )
                 ) : (
-                  "La tranche d’âge est calculée automatiquement à partir de votre date de naissance."
+                  isChildrenForm
+                    ? "L’âge est calculé automatiquement à partir de la date de naissance (5 à 18 ans)."
+                    : "La tranche d’âge est calculée automatiquement à partir de votre date de naissance."
                 )}
               </div>
-              <div className="react-form-row">
-                <label>
-                  Téléphone *
-                  <input required value={tel} aria-invalid={Boolean(fieldErrors.tel)} onChange={(e) => { setTel(e.target.value); clearFieldError("tel"); }} placeholder="77 123 45 67" />
-                </label>
-                <label>
-                  WhatsApp (facultatif)
-                  <input value={wa} aria-invalid={Boolean(fieldErrors.wa)} onChange={(e) => { setWa(e.target.value); clearFieldError("wa"); }} placeholder="77 123 45 67" />
-                </label>
-              </div>
-              {fieldErrors.tel && <p className="react-field-error" role="alert">{fieldErrors.tel}</p>}
-              {fieldErrors.wa && <p className="react-field-error" role="alert">{fieldErrors.wa}</p>}
-              <div className="react-form-row">
-                <label>
-                  Quartier ou adresse *
-                  <input required value={loc} aria-invalid={Boolean(fieldErrors.loc)} onChange={(e) => { setLoc(e.target.value); clearFieldError("loc"); }} placeholder="Ex : Néma, Ziguinchor" />
-                </label>
-                <label>
-                  E-mail (facultatif)
-                  <input type="email" value={email} aria-invalid={Boolean(fieldErrors.email)} onChange={(e) => { setEmail(e.target.value); clearFieldError("email"); }} placeholder="nom@exemple.com" />
-                </label>
-              </div>
-              {fieldErrors.loc && <p className="react-field-error" role="alert">{fieldErrors.loc}</p>}
-              {fieldErrors.email && <p className="react-field-error" role="alert">{fieldErrors.email}</p>}
+              {formKind === "long" ? (
+                <>
+                  <div className="react-form-row">
+                    <label>
+                      Téléphone *
+                      <input required value={tel} aria-invalid={Boolean(fieldErrors.tel)} onChange={(e) => { setTel(e.target.value); clearFieldError("tel"); }} placeholder="77 123 45 67" />
+                    </label>
+                    <label>
+                      WhatsApp (facultatif)
+                      <input value={wa} aria-invalid={Boolean(fieldErrors.wa)} onChange={(e) => { setWa(e.target.value); clearFieldError("wa"); }} placeholder="77 123 45 67" />
+                    </label>
+                  </div>
+                  {fieldErrors.tel && <p className="react-field-error" role="alert">{fieldErrors.tel}</p>}
+                  {fieldErrors.wa && <p className="react-field-error" role="alert">{fieldErrors.wa}</p>}
+                  <div className="react-form-row">
+                    <label>
+                      Quartier ou adresse *
+                      <input required value={loc} aria-invalid={Boolean(fieldErrors.loc)} onChange={(e) => { setLoc(e.target.value); clearFieldError("loc"); }} placeholder="Ex : Néma, Ziguinchor" />
+                    </label>
+                    <label>
+                      E-mail (facultatif)
+                      <input type="email" value={email} aria-invalid={Boolean(fieldErrors.email)} onChange={(e) => { setEmail(e.target.value); clearFieldError("email"); }} placeholder="nom@exemple.com" />
+                    </label>
+                  </div>
+                  {fieldErrors.loc && <p className="react-field-error" role="alert">{fieldErrors.loc}</p>}
+                  {fieldErrors.email && <p className="react-field-error" role="alert">{fieldErrors.email}</p>}
+                </>
+              ) : (
+                <>
+                  <label>
+                    {isChildrenForm ? "Téléphone (obligatoire si 18 ans)" : "Téléphone *"}
+                    <input
+                      required={!isChildrenForm || (computedAge !== null && computedAge >= 18)}
+                      value={tel}
+                      aria-invalid={Boolean(fieldErrors.tel)}
+                      onChange={(e) => { setTel(e.target.value); clearFieldError("tel"); }}
+                      placeholder="77 123 45 67"
+                    />
+                  </label>
+                  {fieldErrors.tel && <p className="react-field-error" role="alert">{fieldErrors.tel}</p>}
+                </>
+              )}
             </>
           )}
 
@@ -1511,10 +1690,15 @@ export function PelerinRegistrationPage() {
 
           {currentStep.id === "docs" && (
             <>
+              {allowsBoat && effectiveTransport === "bateau" && (
+                <div className="react-notice info" style={{ margin: 0 }}>
+                  Pour le trajet en <b>bateau</b> vers Popenguine, le type et le numéro de la pièce d’identité sont <b>obligatoires</b>.
+                </div>
+              )}
               <div className="react-form-row">
                 <label>
-                  Type de pièce d’identité
-                  <select value={piece} onChange={(e) => setPiece(e.target.value)}>
+                  {allowsBoat && effectiveTransport === "bateau" ? "Type de pièce d’identité *" : "Type de pièce d’identité"}
+                  <select value={piece} aria-invalid={Boolean(fieldErrors.piece)} onChange={(e) => { setPiece(e.target.value); clearFieldError("piece"); }}>
                     <option value="">— Non renseigné —</option>
                     <option value="CNI">Carte nationale d’identité (CNI)</option>
                     <option value="Passeport">Passeport</option>
@@ -1523,11 +1707,13 @@ export function PelerinRegistrationPage() {
                   </select>
                 </label>
                 <label>
-                  Numéro de la pièce
-                  <input value={pieceNumber} onChange={(e) => setPieceNumber(e.target.value)} placeholder="Numéro facultatif" />
+                  {allowsBoat && effectiveTransport === "bateau" ? "Numéro de la pièce *" : "Numéro de la pièce"}
+                  <input value={pieceNumber} aria-invalid={Boolean(fieldErrors.pieceNumber)} onChange={(e) => { setPieceNumber(e.target.value); clearFieldError("pieceNumber"); }} placeholder={allowsBoat && effectiveTransport === "bateau" ? "Numéro obligatoire" : "Numéro facultatif"} />
                 </label>
               </div>
-              <p className="react-field-hint">Ces informations sont facultatives et réservées aux personnes habilitées.</p>
+              {fieldErrors.piece && <p className="react-field-error" role="alert">{fieldErrors.piece}</p>}
+              {fieldErrors.pieceNumber && <p className="react-field-error" role="alert">{fieldErrors.pieceNumber}</p>}
+              <p className="react-field-hint">Ces informations sont réservées aux personnes habilitées.</p>
             </>
           )}
 
@@ -1574,16 +1760,24 @@ export function PelerinRegistrationPage() {
               <table className="rc react-recap-table">
                 <tbody>
                   <tr><td>Pèlerinage</td><td><b>{activeCampaign.title}</b> ({activeCampaign.edition_year})</td></tr>
-                  <tr><td>Diocèse / Doyenné</td><td>Diocèse de Ziguinchor · Doyenné de {selectedParish?.deanery || deanery || "—"}</td></tr>
-                  <tr><td>Paroisse / CEB</td><td>{selectedParish ? `${selectedParish.name} — ${selectedParish.locality}` : "—"} · <b>{cebName}</b></td></tr>
-                  {groupe && <tr><td>Groupe / mouvement</td><td>{groupe}</td></tr>}
+                  <tr><td>Lieu</td><td>{pilgrimageDestinationLabel(activeCampaign.pel)}</td></tr>
+                  {supportsCasamanceRegions && <tr><td>Région d’origine</td><td>Région de {region}</td></tr>}
+                  <tr>
+                    <td>Diocèse / Doyenné</td>
+                    <td>{isOutsideZiguinchor ? (geoDio || "—") : `Diocèse de Ziguinchor · Doyenné de ${selectedParish?.deanery || deanery || "—"}`}</td>
+                  </tr>
+                  <tr>
+                    <td>Paroisse / CEB</td>
+                    <td>{isOutsideZiguinchor ? (geoParish || "—") : (selectedParish ? `${selectedParish.name} — ${selectedParish.locality}` : "—")} · <b>{cebName}</b></td>
+                  </tr>
+                  {formKind === "long" && groupe && <tr><td>Groupe / mouvement</td><td>{groupe}</td></tr>}
                   <tr><td>Prénom et nom</td><td><b>{prenom} {nom.toUpperCase()}</b></td></tr>
-                  <tr><td>Sexe &amp; naissance</td><td>{sexe === "M" ? "Masculin" : "Féminin"} · {dob}{computedAge !== null ? ` (${ageBracketLabel(computedAge)}, ${computedAge} ans)` : ""}</td></tr>
-                  <tr><td>Téléphone / WhatsApp</td><td>{formatPhone(tel)}{wa ? ` · WA : ${formatPhone(wa)}` : ""}</td></tr>
-                  <tr><td>Quartier / adresse</td><td>{loc || "—"}</td></tr>
-                  {email && <tr><td>E-mail</td><td>{email}</td></tr>}
-                  <tr><td>Transport &amp; options</td><td>{effectiveTransport === "bateau" ? "Bateau" : "Bus"}{heb ? " · Hébergement" : ""}{repas ? " · Repas" : ""}</td></tr>
-                  {(mob || enf || allerg || trait) && (
+                  <tr><td>{isChildrenForm ? "Sexe & âge" : "Sexe & naissance"}</td><td>{sexe === "M" ? (isChildrenForm ? "Garçon" : "Masculin") : (isChildrenForm ? "Fille" : "Féminin")} · {dob}{computedAge !== null ? (isChildrenForm ? ` (${computedAge} ans)` : ` (${ageBracketLabel(computedAge)}, ${computedAge} ans)`) : ""}</td></tr>
+                  {(tel || (formKind === "long" && wa)) && <tr><td>Téléphone{formKind === "long" ? " / WhatsApp" : ""}</td><td>{tel ? formatPhone(tel) : "—"}{formKind === "long" && wa ? ` · WA : ${formatPhone(wa)}` : ""}</td></tr>}
+                  {formKind === "long" && <tr><td>Quartier / adresse</td><td>{loc || "—"}</td></tr>}
+                  {formKind === "long" && email && <tr><td>E-mail</td><td>{email}</td></tr>}
+                  <tr><td>Transport{formKind === "long" ? " & options" : ""}</td><td>{effectiveTransport === "bateau" ? "Bateau" : "Bus"}{formKind === "long" ? "" : " (imposé)"}{formKind === "long" && heb ? " · Hébergement" : ""}{formKind === "long" && repas ? " · Repas" : ""}</td></tr>
+                  {formKind === "long" && (mob || enf || allerg || trait) && (
                     <tr>
                       <td>Besoins particuliers</td>
                       <td>{[mob ? "Assistance mobilité" : "", enf ? "Enfant accompagné" : "", allerg ? `Allergies : ${allerg}` : "", trait ? `Traitement : ${trait}` : ""].filter(Boolean).join(" · ")}</td>
