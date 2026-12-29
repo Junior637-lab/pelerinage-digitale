@@ -712,6 +712,14 @@ export function PelerinRegistrationPage() {
   const computedAge = activeCampaign && dob ? calculateAge(dob, activeCampaign.edition_year) : null;
   const isMinor = computedAge !== null && computedAge < 18;
   const isChildUnder12 = computedAge !== null && computedAge < 12;
+  const allowsBoat = activeCampaign?.pel === "POPENGUINE";
+  const effectiveTransport: "bus" | "bateau" = allowsBoat ? transport : "bus";
+
+  useEffect(() => {
+    if (!allowsBoat && transport !== "bus") {
+      setTransport("bus");
+    }
+  }, [allowsBoat, transport]);
 
   const visibleSteps = useMemo(() => {
     const formKind = activeCampaign ? PILGRIMAGES[activeCampaign.pel].form : "long";
@@ -729,7 +737,7 @@ export function PelerinRegistrationPage() {
         : [
             { id: "struct", title: "Structure ecclésiale", subtitle: "Choisissez votre doyenné, votre paroisse et votre CEB." },
             { id: "perso", title: "Informations personnelles", subtitle: "Votre identité et vos coordonnées." },
-            { id: "transport", title: "Transport vers Dakar", subtitle: "Moyen de transport et options logistiques." },
+            { id: "transport", title: allowsBoat ? "Transport vers Dakar" : "Transport et options", subtitle: allowsBoat ? "Choix du bateau ou du bus et options logistiques." : "Transport en bus uniquement et options logistiques." },
             { id: "besoins", title: "Besoins particuliers", subtitle: "Assistance éventuelle et indications utiles." },
             { id: "urg", title: "Contact d’urgence", subtitle: "Personne à prévenir pendant le pèlerinage." },
             ...(isMinor ? [{ id: "tut" as const, title: "Autorisation du représentant légal", subtitle: "Obligatoire pour les pèlerins de moins de 18 ans." }] : []),
@@ -739,7 +747,7 @@ export function PelerinRegistrationPage() {
             { id: "recap", title: "Confirmation", subtitle: "Relisez votre dossier avant l’envoi et la génération du badge." },
           ];
     return base;
-  }, [activeCampaign, isMinor]);
+  }, [activeCampaign, isMinor, allowsBoat]);
 
   const currentIndex = Math.max(0, visibleSteps.findIndex((s) => s.id === stepId));
   const currentStep = visibleSteps[currentIndex] || visibleSteps[0];
@@ -995,8 +1003,6 @@ export function PelerinRegistrationPage() {
               date: nowIso,
             }
         : undefined;
-
-      const effectiveTransport = PILGRIMAGES[activeCampaign.pel].transport === "bus" ? "bus" : transport;
 
       const { error } = await supabaseClient.from("pilgrims").insert({
         code,
@@ -1286,13 +1292,19 @@ export function PelerinRegistrationPage() {
 
           {currentStep.id === "transport" && (
             <>
-              <label>
-                Moyen de transport pour se rendre à Dakar *
-                <select value={transport} onChange={(e) => setTransport(e.target.value as "bus" | "bateau")}>
-                  <option value="bus">Bus</option>
-                  {PILGRIMAGES[activeCampaign.pel].transport !== "bus" && <option value="bateau">Bateau</option>}
-                </select>
-              </label>
+              {allowsBoat ? (
+                <label>
+                  Moyen de transport pour se rendre à Dakar *
+                  <select value={transport} onChange={(e) => setTransport(e.target.value as "bus" | "bateau")}>
+                    <option value="bus">Bus</option>
+                    <option value="bateau">Bateau</option>
+                  </select>
+                </label>
+              ) : (
+                <div className="react-notice info" style={{ margin: 0 }}>
+                  Moyen de transport : <b>Bus uniquement</b> (imposé pour ce pèlerinage).
+                </div>
+              )}
               <div className="react-check-list">
                 <label className="react-check">
                   <input type="checkbox" checked={heb} onChange={(e) => setHeb(e.target.checked)} />
@@ -1570,7 +1582,7 @@ export function PelerinRegistrationPage() {
                   <tr><td>Téléphone / WhatsApp</td><td>{formatPhone(tel)}{wa ? ` · WA : ${formatPhone(wa)}` : ""}</td></tr>
                   <tr><td>Quartier / adresse</td><td>{loc || "—"}</td></tr>
                   {email && <tr><td>E-mail</td><td>{email}</td></tr>}
-                  <tr><td>Transport &amp; options</td><td>{transport === "bateau" ? "Bateau" : "Bus"}{heb ? " · Hébergement" : ""}{repas ? " · Repas" : ""}</td></tr>
+                  <tr><td>Transport &amp; options</td><td>{effectiveTransport === "bateau" ? "Bateau" : "Bus"}{heb ? " · Hébergement" : ""}{repas ? " · Repas" : ""}</td></tr>
                   {(mob || enf || allerg || trait) && (
                     <tr>
                       <td>Besoins particuliers</td>

@@ -8,7 +8,7 @@ import {
   useLocation,
   useNavigate,
 } from "react-router-dom";
-import type { UserRole } from "./domain";
+import { PILGRIMAGES, type PilgrimageKey, type UserRole } from "./domain";
 import { AppProvider, useApp } from "./AppContext";
 import { readTheme, writeTheme } from "./storage";
 import logoUrl from "../assets/logo.png";
@@ -21,15 +21,37 @@ function resolveTheme(choice: ThemeChoice): "light" | "dark" {
   return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
+function hexMix(hex: string, toWhite: boolean, amount: number): string {
+  const num = parseInt(hex.slice(1), 16);
+  const target = toWhite ? 255 : 0;
+  const ch = (shift: number) => {
+    const val = (num >> shift) & 255;
+    return Math.round(val + (target - val) * amount).toString(16).padStart(2, "0");
+  };
+  return `#${ch(16)}${ch(8)}${ch(0)}`;
+}
+
+function applyPilgrimageTheme(pel: PilgrimageKey, effectiveTheme: "light" | "dark") {
+  const config = PILGRIMAGES[pel] || PILGRIMAGES.POPENGUINE;
+  const root = document.documentElement;
+  root.style.setProperty("--pel1", config.hex);
+  root.style.setProperty("--pel1d", hexMix(config.hex, true, 0.45));
+  root.style.setProperty("--pelg", config.accent);
+  root.style.setProperty("--g1", hexMix(config.hex, false, 0.1));
+  root.style.setProperty("--g2", hexMix(config.hex, false, 0.45));
+  root.style.setProperty("--g3", hexMix(config.hex, false, 0.68));
+  root.style.setProperty("--btn-bg", config.hex);
+  root.setAttribute("data-pel", pel);
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", effectiveTheme === "dark" ? "#0a1424" : config.hex);
+}
+
 function applyTheme(choice: ThemeChoice) {
   if (choice === "light" || choice === "dark") {
     document.documentElement.setAttribute("data-theme", choice);
   } else {
     document.documentElement.removeAttribute("data-theme");
   }
-  const effective = resolveTheme(choice);
-  const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", effective === "dark" ? "#0a1424" : "#1d4f9f");
 }
 
 const HomePage = lazy(() => import("./Screens").then((pages) => ({ default: pages.HomePage })));
@@ -73,7 +95,7 @@ const AdminCebsPage = lazy(() => import("./pages/AdminSpace").then((m) => ({ def
 const AdminGlobalPilgrimsPage = lazy(() => import("./pages/AdminSpace").then((m) => ({ default: m.AdminGlobalPilgrimsPage })));
 
 function AppLayout() {
-  const { user, authLoading, publicConfigMessage, signOut } = useApp();
+  const { user, authLoading, publicConfigMessage, activeCampaign, publishedEdition, signOut } = useApp();
   const location = useLocation();
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -104,6 +126,15 @@ function AppLayout() {
     mq.addEventListener("change", onChange);
     return () => mq.removeEventListener("change", onChange);
   }, [theme]);
+
+  useEffect(() => {
+    const queryPel = (new URLSearchParams(location.search).get("pel") || "").toUpperCase();
+    const resolvedPel: PilgrimageKey =
+      queryPel && Object.prototype.hasOwnProperty.call(PILGRIMAGES, queryPel)
+        ? (queryPel as PilgrimageKey)
+        : (activeCampaign?.pel || publishedEdition?.pel || "POPENGUINE");
+    applyPilgrimageTheme(resolvedPel, effectiveTheme);
+  }, [location.search, activeCampaign?.pel, publishedEdition?.pel, effectiveTheme]);
 
   function toggleLightDark() {
     setTheme(effectiveTheme === "dark" ? "light" : "dark");

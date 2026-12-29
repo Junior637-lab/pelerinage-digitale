@@ -30,10 +30,11 @@ main.react-main {
   padding: 12px clamp(16px, 4vw, 56px);
   overflow: visible;
   border-radius: 0;
-  background: linear-gradient(105deg, #0e2758 0%, #173f85 55%, #1d4f9f 100%);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  background: linear-gradient(105deg, var(--g3, #0e2758) 0%, var(--g2, #173f85) 55%, var(--pel1, #1d4f9f) 100%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
   color: #fff;
-  box-shadow: 0 4px 20px rgba(10, 26, 58, 0.16);
+  box-shadow: 0 4px 20px rgba(10, 26, 58, 0.22);
+  transition: background 0.25s ease;
 }
 
 .react-header-brand {
@@ -87,17 +88,17 @@ main.react-main {
 .react-nav a.active {
   background: rgba(255, 255, 255, 0.18);
   color: #fff;
-  box-shadow: inset 0 -2px 0 #f3d57a;
+  box-shadow: inset 0 -2px 0 var(--pelg, #f3d57a);
 }
 .react-nav .react-nav-cta {
-  background: #d4a72c;
+  background: var(--pelg, #d4a72c);
   color: #1a1300;
   font-weight: 750;
   margin-left: 4px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
 }
 .react-nav .react-nav-cta:hover {
-  background: #e2b73b;
+  background: color-mix(in srgb, var(--pelg, #d4a72c) 88%, #fff);
   color: #1a1300;
 }
 .react-menu-toggle { display: none; }
@@ -404,9 +405,10 @@ main.react-main {
   overflow: hidden;
   padding: 48px clamp(22px, 8vw, 100px);
   background:
-    radial-gradient(circle at 80% 45%, rgba(212, 167, 44, 0.2), transparent 36%),
-    linear-gradient(112deg, #0a1d47 0%, #143a78 60%, #1d4f9f 100%);
+    radial-gradient(circle at 80% 45%, color-mix(in srgb, var(--pelg, #d4a72c) 24%, transparent), transparent 36%),
+    linear-gradient(112deg, var(--g3, #0a1d47) 0%, var(--g2, #143a78) 60%, var(--pel1, #1d4f9f) 100%);
   color: #fff;
+  transition: background 0.25s ease;
 }
 .react-welcome-copy { position: relative; z-index: 2; width: min(680px, 100%); }
 .react-welcome .react-eyebrow { color: #f3d57a; }
@@ -445,6 +447,27 @@ main.react-main {
   font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.08em;
+}
+.react-pel-tinted {
+  border-top: 4px solid var(--pel-accent, var(--pr)) !important;
+}
+.react-pel-tinted .react-event-code {
+  background: color-mix(in srgb, var(--pel-accent, var(--pr)) 14%, var(--card));
+  color: var(--pel-accent, var(--pr));
+}
+:root[data-theme="dark"] .react-pel-tinted .react-event-code {
+  background: color-mix(in srgb, var(--pel-accent, var(--pr)) 24%, var(--card));
+  color: color-mix(in srgb, var(--pel-accent, var(--pr)) 48%, #ffffff);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .react-pel-tinted .react-event-code {
+    background: color-mix(in srgb, var(--pel-accent, var(--pr)) 24%, var(--card));
+    color: color-mix(in srgb, var(--pel-accent, var(--pr)) 48%, #ffffff);
+  }
+}
+.react-pel-tinted .btn:not(.sec) {
+  background: var(--pel-accent, var(--pr));
+  color: #fff;
 }
 .react-card {
   background: var(--card);

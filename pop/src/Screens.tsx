@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type ChangeEvent, type CSSProperties, type FormEvent } from "react";
 import type { ReactNode } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -121,8 +121,8 @@ function isCancelled(status: RegistrationStatus): boolean {
   return canonicalStatus(status) === "annule";
 }
 
-function Card({ children, className = "", onClick }: { children: ReactNode; className?: string; onClick?: () => void }) {
-  return <section className={`card ${className}`} onClick={onClick}>{children}</section>;
+function Card({ children, className = "", onClick, style }: { children: ReactNode; className?: string; onClick?: () => void; style?: CSSProperties }) {
+  return <section className={`card ${className}`} style={style} onClick={onClick}>{children}</section>;
 }
 
 function roleHome(user: AccountProfile | null): string {
@@ -194,11 +194,15 @@ export function HomePage() {
         </Card>
         <div className="react-grid">
           {Object.values(PILGRIMAGES).map((pilgrimage) => (
-            <Card key={pilgrimage.code} className="react-pilgrimage-card">
+            <Card
+              key={pilgrimage.code}
+              className="react-pilgrimage-card react-pel-tinted"
+              style={{ ["--pel-accent" as string]: pilgrimage.hex, ["--pel-gold" as string]: pilgrimage.accent }}
+            >
               <span className="react-event-code">{pilgrimage.prefix}</span>
               <h3>{pilgrimage.name}</h3>
               <p className="mu">{pilgrimage.place}</p>
-              <button className="btn sec" onClick={() => navigate("/pelerinages")}>En savoir plus</button>
+              <button className="btn sec" onClick={() => navigate(`/historique?pel=${pilgrimage.code}`)}>En savoir plus</button>
             </Card>
           ))}
         </div>
@@ -222,12 +226,19 @@ export function PilgrimagesPage() {
       <PageTitle eyebrow="DÉCOUVRIR" title="Les pèlerinages" detail="Plusieurs destinations, un même espace pour vous accompagner." />
       <div className="react-grid">
         {Object.values(PILGRIMAGES).map((pilgrimage) => (
-          <Card key={pilgrimage.code} className="react-event-card">
+          <Card
+            key={pilgrimage.code}
+            className="react-event-card react-pel-tinted"
+            style={{ ["--pel-accent" as string]: pilgrimage.hex, ["--pel-gold" as string]: pilgrimage.accent }}
+          >
             <span className="react-event-code">{pilgrimage.prefix}</span>
             <h2>{pilgrimage.name}</h2>
             <p><b>Lieu :</b> {pilgrimage.place}</p>
             <p className="mu">Une démarche de foi, de rencontre et de partage, organisée avec les communautés de la région.</p>
-            <button className="btn" onClick={() => navigate("/inscription")}>S’inscrire</button>
+            <div className="react-row-actions">
+              <button className="btn" onClick={() => navigate("/inscription")}>S’inscrire</button>
+              <button className="btn sec" onClick={() => navigate(`/historique?pel=${pilgrimage.code}`)}>Découvrir</button>
+            </div>
           </Card>
         ))}
       </div>
@@ -874,7 +885,7 @@ export function RegistrationPage() {
         nom: form.nom.trim().toLocaleUpperCase("fr-FR"), prenom: form.prenom.trim(),
         dob: form.dob, tel: normalizePhone(form.tel), par: parishId, cebId: resolvedCeb.id,
         sexe: form.sexe, statut: "soumis",
-        transport: item.transport === "bus" ? "bus" : form.transport,
+        transport: pilgrimage === "POPENGUINE" ? form.transport : "bus",
         paiement: form.mode, at: new Date().toISOString(), uid: user.id,
         email: form.email.trim().toLowerCase(), loc: form.address.trim(),
         wa: form.whatsapp ? normalizePhone(form.whatsapp) : undefined,
@@ -1015,8 +1026,18 @@ export function RegistrationPage() {
 
           {steps[pos].k === "tr" && <>
             <h3>Transport et besoins</h3>
-            {item.transport !== "bus" && <label>Transport<select value={form.transport} onChange={(event) => update("transport", event.target.value)}><option value="bus">Bus</option><option value="bateau">Bateau</option></select></label>}
-            {item.transport === "bus" && <p className="mu">Transport : bus (imposé pour ce pèlerinage).</p>}
+            {pilgrimage === "POPENGUINE" ? (
+              <label>Moyen de transport *
+                <select value={form.transport} onChange={(event) => update("transport", event.target.value)}>
+                  <option value="bus">Bus</option>
+                  <option value="bateau">Bateau</option>
+                </select>
+              </label>
+            ) : (
+              <div className="react-notice info" style={{ margin: 0 }}>
+                Transport : <b>Bus uniquement</b> (imposé pour ce pèlerinage).
+              </div>
+            )}
             <div className="react-check-list">
               <label className="react-check"><input type="checkbox" checked={form.hebergement} onChange={(event) => update("hebergement", event.target.checked)} /> J’ai besoin d’hébergement</label>
               <label className="react-check"><input type="checkbox" checked={form.repas} onChange={(event) => update("repas", event.target.checked)} /> J’ai besoin de repas</label>
@@ -1314,7 +1335,7 @@ function PilgrimCorrectionForm({ record }: { record: PilgrimRecord }) {
           ceb_id: selectedCeb.id,
           ceb: selectedCeb.nom,
           groupe: form.groupe.trim(),
-          transport: form.transport,
+          transport: record.pel === "POPENGUINE" ? form.transport : "bus",
           cu: form.emergency.trim(),
           cutel: normalizePhone(form.emergencyPhone),
         },
@@ -1332,7 +1353,7 @@ function PilgrimCorrectionForm({ record }: { record: PilgrimRecord }) {
             cebId: selectedCeb.id,
             ceb: selectedCeb.nom,
             groupe: form.groupe.trim(),
-            transport: form.transport,
+            transport: record.pel === "POPENGUINE" ? form.transport : "bus",
             cu: form.emergency.trim(),
             cutel: normalizePhone(form.emergencyPhone),
             statut: "soumis",
@@ -1356,7 +1377,7 @@ function PilgrimCorrectionForm({ record }: { record: PilgrimRecord }) {
       <label>E-mail<input type="email" value={form.email} onChange={(event) => setForm((current) => ({ ...current, email: event.target.value }))} /></label>
       <label>Adresse<input value={form.loc} onChange={(event) => setForm((current) => ({ ...current, loc: event.target.value }))} /></label>
       <label>CEB<select required value={form.cebId} onChange={(event) => setForm((current) => ({ ...current, cebId: event.target.value }))}><option value="">Choisir une CEB active</option>{cebs.map((ceb) => <option value={ceb.id} key={ceb.id}>{ceb.nom}</option>)}</select></label>
-      <div className="react-form-row"><label>Groupe<input value={form.groupe} onChange={(event) => setForm((current) => ({ ...current, groupe: event.target.value }))} /></label><label>Transport<select value={form.transport} onChange={(event) => setForm((current) => ({ ...current, transport: event.target.value as "bus" | "bateau" }))}><option value="bus">Bus</option><option value="bateau">Bateau</option></select></label></div>
+      <div className="react-form-row"><label>Groupe<input value={form.groupe} onChange={(event) => setForm((current) => ({ ...current, groupe: event.target.value }))} /></label>{record.pel === "POPENGUINE" ? <label>Transport<select value={form.transport} onChange={(event) => setForm((current) => ({ ...current, transport: event.target.value as "bus" | "bateau" }))}><option value="bus">Bus</option><option value="bateau">Bateau</option></select></label> : <label>Transport<input disabled value="Bus (imposé)" /></label>}</div>
       <div className="react-form-row"><label>Contact d’urgence<input required value={form.emergency} onChange={(event) => setForm((current) => ({ ...current, emergency: event.target.value }))} /></label><label>Téléphone d’urgence<input type="tel" required value={form.emergencyPhone} onChange={(event) => setForm((current) => ({ ...current, emergencyPhone: event.target.value }))} /></label></div>
       <button className="btn" disabled={busy}>{busy ? "Envoi…" : "Envoyer les corrections"}</button>
     </form>

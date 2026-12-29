@@ -324,7 +324,13 @@ export function ResponsablePilgrimsPage() {
 
   function openEdit(r: PilgrimRecord) {
     setEditing(r);
-    setEditFields({ nom: r.nom, prenom: r.prenom, tel: r.tel, transport: r.transport, groupe: r.groupe || "" });
+    setEditFields({
+      nom: r.nom,
+      prenom: r.prenom,
+      tel: r.tel,
+      transport: r.pel === "POPENGUINE" ? r.transport : "bus",
+      groupe: r.groupe || "",
+    });
     setEditError("");
   }
 
@@ -407,7 +413,10 @@ export function ResponsablePilgrimsPage() {
     try {
       const { error } = await supabaseClient.rpc("update_pilgrim_by_ceb", {
         p_code: editing.code,
-        p_fields: editFields,
+        p_fields: {
+          ...editFields,
+          transport: editing.pel === "POPENGUINE" ? editFields.transport : "bus",
+        },
       });
       if (error) throw error;
       await syncFromSupabase();
@@ -680,12 +689,18 @@ export function ResponsablePilgrimsPage() {
             </div>
             <label>Téléphone *<input required value={editFields.tel} onChange={(e) => setEditFields({ ...editFields, tel: e.target.value })} /></label>
             <div className="react-form-row">
-              <label>Transport
-                <select value={editFields.transport} onChange={(e) => setEditFields({ ...editFields, transport: e.target.value as "bus" | "bateau" })}>
-                  <option value="bus">Bus</option>
-                  <option value="bateau">Bateau</option>
-                </select>
-              </label>
+              {editing.pel === "POPENGUINE" ? (
+                <label>Transport
+                  <select value={editFields.transport} onChange={(e) => setEditFields({ ...editFields, transport: e.target.value as "bus" | "bateau" })}>
+                    <option value="bus">Bus</option>
+                    <option value="bateau">Bateau</option>
+                  </select>
+                </label>
+              ) : (
+                <label>Transport
+                  <input disabled value="Bus (imposé)" />
+                </label>
+              )}
               <label>Groupe<input value={editFields.groupe} onChange={(e) => setEditFields({ ...editFields, groupe: e.target.value })} placeholder="Optionnel" /></label>
             </div>
             {editError && <p className="react-field-error" role="alert">{editError}</p>}
