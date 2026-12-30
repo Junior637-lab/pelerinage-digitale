@@ -1820,7 +1820,7 @@ export function PelerinRegistrationPage() {
 }
 
 export function PelerinBadgePage() {
-  const { user, records, campaigns, syncMyRecords, reloadCampaigns } = useApp();
+  const { user, records, meta, campaigns, syncMyRecords, reloadCampaigns } = useApp();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ kind: "ok" | "error" | "info"; text: string } | null>(null);
 
@@ -1830,6 +1830,24 @@ export function PelerinBadgePage() {
       void reloadCampaigns().catch(() => undefined);
     }
   }, [user, syncMyRecords, reloadCampaigns]);
+
+  const confirmedPaymentCodes = useMemo(() => {
+    const set = new Set<string>();
+    meta.pay.forEach((p) => {
+      if (p.montant > 0 && !p.ann && !p.rev && p.verif !== false) {
+        set.add(p.code);
+      }
+    });
+    return set;
+  }, [meta.pay]);
+
+  const isPaymentConfirmed = (r: PilgrimRecord) =>
+    r.dpay?.status === "ok"
+    || r.dpay?.status === "auto"
+    || confirmedPaymentCodes.has(r.code);
+
+  const isRegistrationValidated = (r: PilgrimRecord) =>
+    r.statut === "valide" || r.statut === "validee";
 
   const myActiveBadges = useMemo(
     () =>
@@ -1885,14 +1903,14 @@ export function PelerinBadgePage() {
       <div className="react-page-title">
         <span className="react-eyebrow">MON BADGE</span>
         <h1>Mon badge de pèlerin</h1>
-        <p className="mu">Retrouvez ici votre badge officiel généré dès votre inscription, prêt à être téléchargé ou présenté.</p>
+        <p className="mu">Votre badge officiel est généré uniquement après confirmation de votre paiement et validation de votre inscription par l’administration.</p>
       </div>
 
       {notice && <div className={`react-notice ${notice.kind}`} role="status">{notice.text}</div>}
 
       {!myActiveBadges.length ? (
         <section className="react-card react-narrow-card" style={{ textAlign: "center" }}>
-          <p className="mu">Vous n’avez pas encore de badge actif. Votre badge est généré automatiquement dès que vous validez votre inscription.</p>
+          <p className="mu">Vous n’avez pas encore de dossier actif. Une fois votre inscription soumise, votre badge sera généré dès que le paiement sera confirmé et l’inscription validée par l’administration.</p>
           <div style={{ display: "flex", gap: "0.75rem", justifyContent: "center", flexWrap: "wrap", marginTop: "1rem" }}>
             <Link className="btn" to="/pelerin/inscription">S’inscrire au pèlerinage</Link>
             <Link className="btn sec" to="/pelerin/dashboard">Mon suivi</Link>
@@ -1906,6 +1924,60 @@ export function PelerinBadgePage() {
               || campaigns.find((c) => c.pel === record.pel && c.edition_year === record.ed);
             const effectivePel = resolvePilgrimageKey(record.pel, campaign?.title);
             const displayCode = formatBadgeReference(record.code, effectivePel);
+            const paidOk = isPaymentConfirmed(record);
+            const validatedOk = isRegistrationValidated(record);
+            const badgeReady = paidOk && validatedOk;
+
+            if (!badgeReady) {
+              return (
+                <section className="react-card" key={record.code}>
+                  <div style={{ display: "grid", gap: "0.75rem" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
+                      <div>
+                        <span className="react-badge">Badge en attente de validation</span>
+                        <h2 style={{ margin: "0.5rem 0 0.2rem" }}>{record.prenom} {record.nom}</h2>
+                        <p className="mu">
+                          <b>Réf. :</b> {displayCode} · <b>Pèlerinage :</b> {PILGRIMAGES[effectivePel]?.shortName} {record.ed} · <b>Paroisse :</b> {parishName}
+                        </p>
+                      </div>
+                      <Link className="btn sec sm" to="/pelerin/dashboard">Voir mon suivi</Link>
+                    </div>
+                    <div className="react-notice info" style={{ margin: 0 }}>
+                      Votre badge n’est pas encore disponible : il sera généré automatiquement dès que ces deux étapes seront confirmées par l’administration.
+                    </div>
+                    <ul style={{ margin: 0, paddingLeft: "1.2rem", display: "grid", gap: "0.35rem" }}>
+                      <li>
+                        <b>{paidOk ? "✓" : "○"} Paiement confirmé :</b>{" "}
+                        {paidOk
+                          ? "confirmé"
+                          : record.dpay?.status === "rej"
+                            ? "rejeté — vérifiez votre suivi pour corriger"
+                            : "en attente de vérification par le responsable / administrateur"}
+                      </li>
+                      <li>
+                        <b>{validatedOk ? "✓" : "○"} Inscription validée :</b>{" "}
+                        {validatedOk ? "validée" : `statut actuel : ${canonicalPilgrimStatus(record.statut)}`}
+                      </li>
+                    </ul>
+                    <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap" }}>
+                      <label className="btn sec react-file-button" style={{ margin: 0 }}>
+                        {record.photo ? "Changer ma photo" : "Ajouter ma photo pour le badge"}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          disabled={busy}
+                          onChange={(e) => {
+                            void handleUpdatePhoto(record.code, e.target.files?.[0]);
+                            e.currentTarget.value = "";
+                          }}
+                        />
+                      </label>
+                    </div>
+                  </div>
+                </section>
+              );
+            }
+
             return (
               <section className="react-card" key={record.code}>
                 <div className="react-badge-pelerin-grid" style={{ alignItems: "center" }}>

@@ -3302,7 +3302,7 @@ export function AdminBadgesPage() {
   const [edition, setEdition] = useState("");
   const [parishFilter, setParishFilter] = useState("");
   const [cebFilter, setCebFilter] = useState("");
-  const [statusFilter, setStatusFilter] = useState("actifs");
+  const [statusFilter, setStatusFilter] = useState("valide");
   const [q, setQ] = useState("");
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [pageSize, setPageSize] = useState(12);
