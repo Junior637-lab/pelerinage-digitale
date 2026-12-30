@@ -6,6 +6,7 @@ import {
   PILGRIMAGES,
   formatMoney,
   formatPhone,
+  resolvePilgrimageKey,
   type CampaignStatus,
   type CebRecord,
   type PaymentRecord,
@@ -80,11 +81,24 @@ function ModalCard({
   );
 }
 
+function recordMatchesCampaign(record: PilgrimRecord, campaign: PilgrimageCampaign): boolean {
+  if (record.campaignId != null) return record.campaignId === campaign.id;
+  return record.pel === campaign.pel && record.ed === campaign.edition_year;
+}
+
+function campaignStatusLabel(status: CampaignStatus): string {
+  if (status === "ouvert") return "Ouverte";
+  if (status === "ferme") return "Fermée";
+  if (status === "termine") return "Archivée / Terminée";
+  return "Brouillon";
+}
+
 export function AdminDashboardPage() {
-  const { records, campaigns, syncFromSupabase, reloadCampaigns } = useApp();
+  const { records, campaigns, activeCampaign, syncFromSupabase, reloadCampaigns } = useApp();
   const [counts, setCounts] = useState({ responsables: 0, cebs: 0, pendingRequests: 0 });
   const [cebs, setCebs] = useState<CebRecord[]>([]);
   const [recentEvents, setRecentEvents] = useState<Array<{ id: number; action: string; entity_type: string; entity_id: string; created_at: string }>>([]);
+  const [selectedCampaignKey, setSelectedCampaignKey] = useState<string>("auto");
 
   useEffect(() => {
     void syncFromSupabase().catch(() => undefined);
@@ -107,25 +121,129 @@ export function AdminDashboardPage() {
     });
   }, [syncFromSupabase, reloadCampaigns]);
 
+  const openCampaigns = useMemo(
+    () => campaigns.filter((c) => c.status === "ouvert"),
+    [campaigns],
+  );
+  const archivedCampaigns = useMemo(
+    () => campaigns.filter((c) => c.status !== "ouvert"),
+    [campaigns],
+  );
+
+  // Par défaut : affiche uniquement la campagne ouverte.
+  // Si aucune campagne n'est ouverte, le tableau de bord reste propre (0 inscription en cours)
+  // tout en permettant de consulter les campagnes archivées via le sélecteur.
+  const activeCampaignView = useMemo(() => {
+    if (selectedCampaignKey === "all") return null;
+    if (selectedCampaignKey === "none") return null;
+    if (selectedCampaignKey === "auto") return activeCampaign || openCampaigns[0] || null;
+    const id = Number(selectedCampaignKey);
+    return campaigns.find((c) => c.id === id) || activeCampaign || openCampaigns[0] || null;
+  }, [selectedCampaignKey, activeCampaign, openCampaigns, campaigns]);
+
+  const effectiveSelectValue =
+    selectedCampaignKey === "auto"
+      ? (activeCampaignView ? String(activeCampaignView.id) : "none")
+      : selectedCampaignKey;
+
+  const isAllMode = selectedCampaignKey === "all";
+  const isNoOpenMode = effectiveSelectValue === "none";
+
+  const scopedRecords = useMemo(() => {
+    if (isAllMode) return records;
+    if (!activeCampaignView) return [];
+    return records.filter((r) => recordMatchesCampaign(r, activeCampaignView));
+  }, [records, activeCampaignView, isAllMode]);
+
   const stats = useMemo(() => {
-    const total = records.length;
-    const pending = records.filter((r) => ["en_attente", "soumis", "a_corriger", "verifie_ceb"].includes(r.statut)).length;
-    const validated = records.filter((r) => r.statut === "valide" || r.statut === "validee").length;
-    const rejected = records.filter((r) => r.statut === "refuse" || r.statut === "annule" || r.statut === "annulee").length;
-    const pendingPayments = records.filter((r) => r.dpay?.status === "pend" || r.dpay?.status === "verifie_ceb");
+    const total = scopedRecords.length;
+    const pending = scopedRecords.filter((r) => ["en_attente", "soumis", "a_corriger", "verifie_ceb"].includes(r.statut)).length;
+    const validated = scopedRecords.filter((r) => r.statut === "valide" || r.statut === "validee").length;
+    const rejected = scopedRecords.filter((r) => r.statut === "refuse" || r.statut === "annule" || r.statut === "annulee").length;
+    const pendingPayments = scopedRecords.filter((r) => r.dpay?.status === "pend" || r.dpay?.status === "verifie_ceb");
     const pendingPaymentsAmount = pendingPayments.reduce((sum, r) => sum + (r.dpay?.amount || 0), 0);
     return { total, pending, validated, rejected, pendingPaymentsCount: pendingPayments.length, pendingPaymentsAmount };
-  }, [records]);
+  }, [scopedRecords]);
 
-  const openCampaigns = campaigns.filter((c) => c.status === "ouvert");
+  const activePelKey = activeCampaignView
+    ? resolvePilgrimageKey(activeCampaignView.pel, activeCampaignView.title)
+    : null;
+  const activePelConfig = activePelKey ? PILGRIMAGES[activePelKey] : null;
 
   return (
     <div className="react-page react-content">
       <div className="react-page-title">
         <span className="react-eyebrow">ESPACE ADMINISTRATEUR</span>
-        <h1>Tableau de bord global</h1>
-        <p className="mu">Supervision complète des pèlerins, CEB, responsables, campagnes et paiements Wave / Orange Money.</p>
+        <h1>Tableau de bord</h1>
+        <p className="mu">
+          {isAllMode
+            ? "Vue cumulée de toutes les campagnes (en cours et archivées)."
+            : activeCampaignView
+              ? `Données isolées de la campagne : ${activeCampaignView.title} (${activePelConfig?.shortName || activeCampaignView.pel} ${activeCampaignView.edition_year}).`
+              : "Aucune campagne ouverte actuellement. Les données des pèlerinages passés restent conservées dans les archives."}
+        </p>
       </div>
+
+      <section className="react-card" style={{ display: "flex", flexWrap: "wrap", gap: "0.9rem", alignItems: "flex-end", justifyContent: "space-between" }}>
+        <label style={{ flex: "1 1 260px", maxWidth: 460, margin: 0 }}>
+          <span>Campagne affichée dans le tableau de bord</span>
+          <select
+            value={effectiveSelectValue}
+            onChange={(e) => setSelectedCampaignKey(e.target.value)}
+          >
+            {openCampaigns.length === 0 && (
+              <option value="none">Aucune campagne ouverte (vue à 0)</option>
+            )}
+            {openCampaigns.length > 0 && (
+              <optgroup label="Campagne(s) ouverte(s) en cours">
+                {openCampaigns.map((c) => {
+                  const pel = resolvePilgrimageKey(c.pel, c.title);
+                  return (
+                    <option key={c.id} value={String(c.id)}>
+                      {c.title} — {PILGRIMAGES[pel].shortName} {c.edition_year} (Ouverte)
+                    </option>
+                  );
+                })}
+              </optgroup>
+            )}
+            {archivedCampaigns.length > 0 && (
+              <optgroup label="Archives / campagnes passées (conservées)">
+                {archivedCampaigns.map((c) => {
+                  const pel = resolvePilgrimageKey(c.pel, c.title);
+                  return (
+                    <option key={c.id} value={String(c.id)}>
+                      {c.title} — {PILGRIMAGES[pel].shortName} {c.edition_year} ({campaignStatusLabel(c.status)})
+                    </option>
+                  );
+                })}
+              </optgroup>
+            )}
+            <optgroup label="Vue globale">
+              <option value="all">Toutes les campagnes cumulées ({records.length} dossiers)</option>
+            </optgroup>
+          </select>
+        </label>
+
+        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
+          {activeCampaignView && (
+            <span className="react-badge">
+              {campaignStatusLabel(activeCampaignView.status)} · {activePelConfig?.shortName} {activeCampaignView.edition_year}
+            </span>
+          )}
+          {selectedCampaignKey !== "auto" && openCampaigns.length > 0 && (
+            <button type="button" className="btn sm sec" onClick={() => setSelectedCampaignKey("auto")}>
+              Revenir à la campagne ouverte
+            </button>
+          )}
+          <Link className="btn sm sec" to="/admin/campagnes">Gérer les campagnes</Link>
+        </div>
+      </section>
+
+      {isNoOpenMode && (
+        <div className="react-notice info">
+          Aucune campagne n’est actuellement ouverte : les compteurs ci-dessous sont à <b>0</b> pour ne pas mélanger les anciens pèlerinages. Choisissez une campagne passée dans le sélecteur ci-dessus pour consulter ses archives.
+        </div>
+      )}
 
       {stats.pendingPaymentsCount > 0 && (
         <div className="react-card react-alert-banner">
@@ -151,7 +269,7 @@ export function AdminDashboardPage() {
         <div className="react-kpi"><span>Campagnes ouvertes</span><b>{openCampaigns.length}</b></div>
       </div>
 
-      <AdminChartsSection records={records} cebs={cebs} />
+      <AdminChartsSection records={scopedRecords} cebs={cebs} />
 
       <div className="react-grid-2">
         <section className="react-card">
