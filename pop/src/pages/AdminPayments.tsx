@@ -11,6 +11,7 @@ import {
 } from "../domain";
 import { supabaseClient } from "../supabaseClient";
 import { toPaymentRecord } from "../AppContext";
+import { CampaignFilterBar, useCampaignScope } from "./campaignFilter";
 
 type PaymentTab = "pending" | "journal" | "balances" | "close" | "manual" | "numbers";
 
@@ -27,7 +28,9 @@ function getErrorMessage(err: unknown, fallback: string): string {
 }
 
 export function AdminPaymentsPage() {
-  const { user, records, campaigns, meta, setMeta, setRecords, syncFromSupabase, reloadCampaigns } = useApp();
+  const { user, records, campaigns, activeCampaign, meta, setMeta, setRecords, syncFromSupabase, reloadCampaigns } = useApp();
+  const campaignScope = useCampaignScope(records, campaigns, activeCampaign);
+  const { scopedRecords } = campaignScope;
   const [tab, setTab] = useState<PaymentTab>("pending");
   const [notice, setNotice] = useState<{ kind: "ok" | "error" | "info"; text: string } | null>(null);
   const [busyCode, setBusyCode] = useState("");
@@ -79,14 +82,14 @@ export function AdminPaymentsPage() {
 
   const filteredRecords = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return records.filter((r) => {
+    return scopedRecords.filter((r) => {
       if (cebFilter && String(r.cebId || "") !== cebFilter) return false;
       if (q && !`${r.nom} ${r.prenom} ${r.code} ${r.tel} ${r.dpay?.ref || ""} ${r.ceb || ""}`.toLowerCase().includes(q)) {
         return false;
       }
       return true;
     });
-  }, [records, cebFilter, search]);
+  }, [scopedRecords, cebFilter, search]);
 
   const declared = useMemo(
     () => filteredRecords.filter((r) => r.dpay?.status === "pend" || r.dpay?.status === "verifie_ceb"),
@@ -94,14 +97,14 @@ export function AdminPaymentsPage() {
   );
 
   const verifiedEntries = useMemo(() => {
-    const recMap = new Map(records.map((r) => [r.code, r]));
+    const recMap = new Map(scopedRecords.map((r) => [r.code, r]));
     return meta.pay
       .map((payment) => {
         const record = recMap.get(payment.code);
         return record ? { record, payment } : null;
       })
       .filter((entry): entry is { record: PilgrimRecord; payment: PaymentRecord } => Boolean(entry));
-  }, [records, meta.pay]);
+  }, [scopedRecords, meta.pay]);
 
   const reversedIds = useMemo(
     () => new Set(verifiedEntries.map(({ payment }) => payment.rev).filter((id): id is number => Boolean(id))),
@@ -158,7 +161,7 @@ export function AdminPaymentsPage() {
     const cashOtherTotal = activePays.filter((p) => p.mode !== "wave" && p.mode !== "orange_money").reduce((s, p) => s + p.montant, 0);
     const pendingAmount = declared.reduce((s, r) => s + (r.dpay?.amount || 0), 0);
 
-    const activeRecords = records.filter((r) => !["annule", "annulee", "refuse"].includes(r.statut));
+    const activeRecords = scopedRecords.filter((r) => !["annule", "annulee", "refuse"].includes(r.statut));
     const totalRemaining = activeRecords.reduce((sum, r) => {
       const due = getDueForRecord(r);
       const paid = meta.pay.filter((p) => p.code === r.code).reduce((s, p) => s + p.montant, 0);
@@ -166,7 +169,7 @@ export function AdminPaymentsPage() {
     }, 0);
 
     return { totalNet, waveTotal, omTotal, cashOtherTotal, pendingAmount, totalRemaining };
-  }, [verifiedEntries, declared, records, meta.pay, campaigns]);
+  }, [verifiedEntries, declared, scopedRecords, meta.pay, campaigns]);
 
   function paymentReference(payment: PaymentRecord) {
     const year = payment.date.slice(0, 4) || String(new Date().getFullYear());
@@ -498,6 +501,19 @@ export function AdminPaymentsPage() {
       </div>
 
       {notice && <div className={`react-notice ${notice.kind}`}>{notice.text}</div>}
+
+      <CampaignFilterBar
+        label="Campagne affichée pour la caisse"
+        value={campaignScope.effectiveSelectValue}
+        onChange={campaignScope.setSelectedCampaignKey}
+        onResetToOpen={() => campaignScope.setSelectedCampaignKey("auto")}
+        selectedCampaignKey={campaignScope.selectedCampaignKey}
+        openCampaigns={campaignScope.openCampaigns}
+        archivedCampaigns={campaignScope.archivedCampaigns}
+        activeCampaignView={campaignScope.activeCampaignView}
+        totalRecordsCount={records.length}
+        isNoOpenMode={campaignScope.isNoOpenMode}
+      />
 
       <div className="react-kpi-grid">
         <div className="react-kpi"><span>Total encaissé net</span><b>{formatMoney(treasuryStats.totalNet)}</b></div>

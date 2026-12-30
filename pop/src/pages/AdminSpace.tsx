@@ -24,6 +24,7 @@ import {
   formatAuditTitle,
 } from "./exportUtils";
 import { AdminChartsSection } from "./DashboardCharts";
+import { CampaignFilterBar, useCampaignScope } from "./campaignFilter";
 
 function ModalCard({
   eyebrow,
@@ -1214,11 +1215,12 @@ function paymentStatusLabel(status: string | undefined): string {
 }
 
 export function AdminGlobalPilgrimsPage() {
-  const { user, records, campaigns, meta, setMeta, setRecords, syncFromSupabase } = useApp();
+  const { user, records, campaigns, activeCampaign, meta, setMeta, setRecords, syncFromSupabase } = useApp();
+  const campaignScope = useCampaignScope(records, campaigns, activeCampaign);
+  const { scopedRecords } = campaignScope;
   const [cebs, setCebs] = useState<CebRecord[]>([]);
   const [search, setSearch] = useState("");
   const [cebFilter, setCebFilter] = useState("");
-  const [campaignFilter, setCampaignFilter] = useState("");
   const [busyCode, setBusyCode] = useState("");
   const [notice, setNotice] = useState<{ kind: "ok" | "error" | "info"; text: string } | null>(null);
   const [confirmPayRecord, setConfirmPayRecord] = useState<PilgrimRecord | null>(null);
@@ -1458,13 +1460,12 @@ export function AdminGlobalPilgrimsPage() {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return records.filter((r) => {
+    return scopedRecords.filter((r) => {
       if (cebFilter && String(r.cebId || "") !== cebFilter) return false;
-      if (campaignFilter && String(r.campaignId || "") !== campaignFilter) return false;
       if (q && !`${r.nom} ${r.prenom} ${r.code} ${r.tel} ${r.ceb || ""} ${r.dpay?.ref || ""}`.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [records, search, cebFilter, campaignFilter]);
+  }, [scopedRecords, search, cebFilter]);
 
   const pendingPayments = useMemo(
     () => filtered.filter((r) => r.dpay?.status === "pend" || r.dpay?.status === "verifie_ceb"),
@@ -1509,19 +1510,26 @@ export function AdminGlobalPilgrimsPage() {
 
       {notice && <div className={`react-notice ${notice.kind}`} role="status">{notice.text}</div>}
 
+      <CampaignFilterBar
+        label="Campagne affichée"
+        value={campaignScope.effectiveSelectValue}
+        onChange={campaignScope.setSelectedCampaignKey}
+        onResetToOpen={() => campaignScope.setSelectedCampaignKey("auto")}
+        selectedCampaignKey={campaignScope.selectedCampaignKey}
+        openCampaigns={campaignScope.openCampaigns}
+        archivedCampaigns={campaignScope.archivedCampaigns}
+        activeCampaignView={campaignScope.activeCampaignView}
+        totalRecordsCount={records.length}
+        isNoOpenMode={campaignScope.isNoOpenMode}
+      />
+
       <section className="react-card">
-        <div className="react-form-row-3">
+        <div className="react-form-row">
           <label>Rechercher<input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Nom, prénom, code, tél, réf. Wave/OM…" /></label>
           <label>CEB
             <select value={cebFilter} onChange={(e) => setCebFilter(e.target.value)}>
               <option value="">Toutes les CEB</option>
               {cebs.map((c) => <option key={c.id} value={c.id}>{c.nom}</option>)}
-            </select>
-          </label>
-          <label>Campagne
-            <select value={campaignFilter} onChange={(e) => setCampaignFilter(e.target.value)}>
-              <option value="">Toutes les campagnes</option>
-              {campaigns.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
             </select>
           </label>
         </div>

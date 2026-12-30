@@ -14,6 +14,7 @@ import {
   exportPilgrimsExcel,
   exportPilgrimsPdf,
 } from "./exportUtils";
+import { CampaignFilterBar, useCampaignScope } from "./campaignFilter";
 
 export function ResponsableActivationPage() {
   const navigate = useNavigate();
@@ -110,21 +111,23 @@ function useMyCebRecords() {
 }
 
 export function ResponsableDashboardPage() {
-  const { campaigns } = useApp();
+  const { campaigns, activeCampaign } = useApp();
   const { cebRecords, cebLabel } = useMyCebRecords();
+  const campaignScope = useCampaignScope(cebRecords, campaigns, activeCampaign);
+  const { scopedRecords } = campaignScope;
 
   const stats = useMemo(() => {
-    const total = cebRecords.length;
-    const pending = cebRecords.filter((r) => ["en_attente", "soumis", "a_corriger", "verifie_ceb"].includes(r.statut)).length;
-    const validated = cebRecords.filter((r) => r.statut === "valide" || r.statut === "validee").length;
-    const rejected = cebRecords.filter((r) => r.statut === "refuse" || r.statut === "annule" || r.statut === "annulee").length;
-    const paidConfirmed = cebRecords.filter((r) => r.dpay?.status === "ok").length;
-    const paidPending = cebRecords.filter((r) => r.dpay?.status === "pend").length;
-    const totalPaidAmount = cebRecords
+    const total = scopedRecords.length;
+    const pending = scopedRecords.filter((r) => ["en_attente", "soumis", "a_corriger", "verifie_ceb"].includes(r.statut)).length;
+    const validated = scopedRecords.filter((r) => r.statut === "valide" || r.statut === "validee").length;
+    const rejected = scopedRecords.filter((r) => r.statut === "refuse" || r.statut === "annule" || r.statut === "annulee").length;
+    const paidConfirmed = scopedRecords.filter((r) => r.dpay?.status === "ok").length;
+    const paidPending = scopedRecords.filter((r) => r.dpay?.status === "pend").length;
+    const totalPaidAmount = scopedRecords
       .filter((r) => r.dpay?.status === "ok")
       .reduce((sum, r) => sum + (r.dpay?.amount || 0), 0);
     return { total, pending, validated, rejected, paidConfirmed, paidPending, totalPaidAmount };
-  }, [cebRecords]);
+  }, [scopedRecords]);
 
   return (
     <div className="react-page react-content">
@@ -133,6 +136,19 @@ export function ResponsableDashboardPage() {
         <h1>{cebLabel}</h1>
         <p className="mu">Gestion exclusive des pèlerins et paiements Wave / Orange Money de votre communauté.</p>
       </div>
+
+      <CampaignFilterBar
+        label="Campagne affichée"
+        value={campaignScope.effectiveSelectValue}
+        onChange={campaignScope.setSelectedCampaignKey}
+        onResetToOpen={() => campaignScope.setSelectedCampaignKey("auto")}
+        selectedCampaignKey={campaignScope.selectedCampaignKey}
+        openCampaigns={campaignScope.openCampaigns}
+        archivedCampaigns={campaignScope.archivedCampaigns}
+        activeCampaignView={campaignScope.activeCampaignView}
+        totalRecordsCount={cebRecords.length}
+        isNoOpenMode={campaignScope.isNoOpenMode}
+      />
 
       <div className="react-kpi-grid">
         <div className="react-kpi"><span>Total pèlerins CEB</span><b>{stats.total}</b></div>
@@ -257,8 +273,10 @@ function paymentModeText(record: PilgrimRecord): string {
 }
 
 export function ResponsablePilgrimsPage() {
-  const { syncFromSupabase } = useApp();
+  const { campaigns, activeCampaign, syncFromSupabase } = useApp();
   const { cebRecords, cebLabel } = useMyCebRecords();
+  const campaignScope = useCampaignScope(cebRecords, campaigns, activeCampaign);
+  const { scopedRecords } = campaignScope;
   const [search, setSearch] = useState("");
   const [quickFilter, setQuickFilter] = useState<"all" | "pay_pending" | "En attente" | "Validée" | "À corriger" | "Rejetée">("all");
   const [payFilter, setPayFilter] = useState<"all" | "wave" | "orange_money" | "none">("all");
@@ -272,26 +290,26 @@ export function ResponsablePilgrimsPage() {
   const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
   const selected = useMemo(
-    () => (selectedCode ? cebRecords.find((r) => r.code === selectedCode) || null : null),
-    [cebRecords, selectedCode],
+    () => (selectedCode ? scopedRecords.find((r) => r.code === selectedCode) || null : null),
+    [scopedRecords, selectedCode],
   );
 
   const stats = useMemo(() => {
-    const total = cebRecords.length;
-    const payPending = cebRecords.filter((r) => r.dpay?.status === "pend").length;
-    const waiting = cebRecords.filter((r) => canonicalPilgrimStatus(r.statut) === "En attente").length;
-    const validated = cebRecords.filter((r) => canonicalPilgrimStatus(r.statut) === "Validée").length;
-    const toFix = cebRecords.filter((r) => canonicalPilgrimStatus(r.statut) === "À corriger").length;
-    const rejected = cebRecords.filter((r) => canonicalPilgrimStatus(r.statut) === "Rejetée").length;
-    const confirmedAmount = cebRecords
+    const total = scopedRecords.length;
+    const payPending = scopedRecords.filter((r) => r.dpay?.status === "pend").length;
+    const waiting = scopedRecords.filter((r) => canonicalPilgrimStatus(r.statut) === "En attente").length;
+    const validated = scopedRecords.filter((r) => canonicalPilgrimStatus(r.statut) === "Validée").length;
+    const toFix = scopedRecords.filter((r) => canonicalPilgrimStatus(r.statut) === "À corriger").length;
+    const rejected = scopedRecords.filter((r) => canonicalPilgrimStatus(r.statut) === "Rejetée").length;
+    const confirmedAmount = scopedRecords
       .filter((r) => r.dpay?.status === "ok" || r.dpay?.status === "auto")
       .reduce((sum, r) => sum + (r.dpay?.amount || 0), 0);
     return { total, payPending, waiting, validated, toFix, rejected, confirmedAmount };
-  }, [cebRecords]);
+  }, [scopedRecords]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return cebRecords
+    return scopedRecords
       .filter((r) => {
         const statusLabel = canonicalPilgrimStatus(r.statut);
         if (quickFilter === "pay_pending" && r.dpay?.status !== "pend") return false;
@@ -308,7 +326,7 @@ export function ResponsablePilgrimsPage() {
         if (byNom !== 0) return byNom;
         return (a.prenom || "").localeCompare(b.prenom || "", "fr", { sensitivity: "base" });
       });
-  }, [cebRecords, search, quickFilter, payFilter]);
+  }, [scopedRecords, search, quickFilter, payFilter]);
 
   function openDetail(r: PilgrimRecord) {
     setSelectedCode(r.code);
@@ -451,6 +469,19 @@ export function ResponsablePilgrimsPage() {
           <Link className="btn sec sm" to="/responsable/exports">Exporter la liste</Link>
         </div>
       </div>
+
+      <CampaignFilterBar
+        label="Campagne affichée"
+        value={campaignScope.effectiveSelectValue}
+        onChange={campaignScope.setSelectedCampaignKey}
+        onResetToOpen={() => campaignScope.setSelectedCampaignKey("auto")}
+        selectedCampaignKey={campaignScope.selectedCampaignKey}
+        openCampaigns={campaignScope.openCampaigns}
+        archivedCampaigns={campaignScope.archivedCampaigns}
+        activeCampaignView={campaignScope.activeCampaignView}
+        totalRecordsCount={cebRecords.length}
+        isNoOpenMode={campaignScope.isNoOpenMode}
+      />
 
       {notice && <div className={`react-notice ${notice.kind}`}>{notice.text}</div>}
 
@@ -716,13 +747,16 @@ export function ResponsablePilgrimsPage() {
 }
 
 export function ResponsableExportsPage() {
+  const { campaigns, activeCampaign } = useApp();
   const { cebRecords, cebLabel } = useMyCebRecords();
+  const campaignScope = useCampaignScope(cebRecords, campaigns, activeCampaign);
+  const { scopedRecords } = campaignScope;
   const [statusFilter, setStatusFilter] = useState("");
   const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
   const filtered = useMemo(() => {
-    return cebRecords.filter((r) => !statusFilter || canonicalPilgrimStatus(r.statut) === statusFilter);
-  }, [cebRecords, statusFilter]);
+    return scopedRecords.filter((r) => !statusFilter || canonicalPilgrimStatus(r.statut) === statusFilter);
+  }, [scopedRecords, statusFilter]);
 
   async function doExcel() {
     if (!filtered.length) return setNotice({ kind: "error", text: "Aucun pèlerin à exporter." });
@@ -749,11 +783,23 @@ export function ResponsableExportsPage() {
         <h1>Télécharger la liste des pèlerins</h1>
         <p className="mu">Seuls les pèlerins inscrits dans votre CEB sont inclus dans ces documents.</p>
       </div>
+      <CampaignFilterBar
+        label="Campagne à exporter"
+        value={campaignScope.effectiveSelectValue}
+        onChange={campaignScope.setSelectedCampaignKey}
+        onResetToOpen={() => campaignScope.setSelectedCampaignKey("auto")}
+        selectedCampaignKey={campaignScope.selectedCampaignKey}
+        openCampaigns={campaignScope.openCampaigns}
+        archivedCampaigns={campaignScope.archivedCampaigns}
+        activeCampaignView={campaignScope.activeCampaignView}
+        totalRecordsCount={cebRecords.length}
+        isNoOpenMode={campaignScope.isNoOpenMode}
+      />
       <section className="react-card react-narrow-card">
         {notice && <div className={`react-notice ${notice.kind}`}>{notice.text}</div>}
         <label>Filtrer par statut
           <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-            <option value="">Toutes les inscriptions ({cebRecords.length})</option>
+            <option value="">Toutes les inscriptions ({scopedRecords.length})</option>
             <option value="Validée">Validées uniquement</option>
             <option value="En attente">En attente uniquement</option>
             <option value="Rejetée">Rejetées uniquement</option>

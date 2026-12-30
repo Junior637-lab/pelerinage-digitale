@@ -22,6 +22,7 @@ import { fromSupabaseRecord, toPaymentRecord, useApp, type StaffProfile } from "
 import { ensureCebForParish, supabaseClient } from "./supabaseClient";
 import { readDraft, writeDraft, clearDraft } from "./storage";
 import { exportPilgrimsGroupedPdf, formatAuditTitle } from "./pages/exportUtils";
+import { CampaignFilterBar, useCampaignScope } from "./pages/campaignFilter";
 import {
   PilgrimBadge,
   downloadBadgesBatchPdf,
@@ -3292,8 +3293,10 @@ function paginationItems(current: number, total: number): Array<number | "ellips
 }
 
 export function AdminBadgesPage() {
-  const { user, records, campaigns, syncFromSupabase, reloadCampaigns } = useApp();
+  const { user, records, campaigns, activeCampaign, syncFromSupabase, reloadCampaigns } = useApp();
   const visible = useScopedRecords(records, user);
+  const campaignScope = useCampaignScope(visible, campaigns, activeCampaign);
+  const { scopedRecords } = campaignScope;
   const [notice, setNotice] = useState<Notice | null>(null);
   const [pilgrimage, setPilgrimage] = useState("");
   const [edition, setEdition] = useState("");
@@ -3314,7 +3317,7 @@ export function AdminBadgesPage() {
 
   useEffect(() => {
     setPage(1);
-  }, [pilgrimage, edition, parishFilter, cebFilter, statusFilter, q, pageSize]);
+  }, [campaignScope.effectiveSelectValue, pilgrimage, edition, parishFilter, cebFilter, statusFilter, q, pageSize]);
 
   useEffect(() => {
     if (!previewRecord) return;
@@ -3325,10 +3328,10 @@ export function AdminBadgesPage() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [previewRecord]);
 
-  const editions = Array.from(new Set(visible.filter((r) => !pilgrimage || r.pel === pilgrimage).map((r) => r.ed))).sort((a, b) => b - a);
-  const cebOptions = Array.from(new Set(visible.map((r) => r.ceb).filter((c): c is string => Boolean(c)))).sort((a, b) => a.localeCompare(b, "fr"));
+  const editions = Array.from(new Set(scopedRecords.filter((r) => !pilgrimage || r.pel === pilgrimage).map((r) => r.ed))).sort((a, b) => b - a);
+  const cebOptions = Array.from(new Set(scopedRecords.map((r) => r.ceb).filter((c): c is string => Boolean(c)))).sort((a, b) => a.localeCompare(b, "fr"));
 
-  const filtered = visible.filter((record) => {
+  const filtered = scopedRecords.filter((record) => {
     if (pilgrimage && record.pel !== pilgrimage) return false;
     if (edition && record.ed !== Number(edition)) return false;
     if (parishFilter && record.par !== Number(parishFilter)) return false;
@@ -3403,6 +3406,18 @@ export function AdminBadgesPage() {
         eyebrow="BADGES · IMPRESSION & DÉCOUPE"
         title="Badges des pèlerins"
         detail="Visualisez les badges par pages ou en liste compacte, puis téléchargez ou imprimez-les en planches A4 avec traits de coupe (4 badges 100×120 mm par page)."
+      />
+      <CampaignFilterBar
+        label="Campagne affichée pour les badges"
+        value={campaignScope.effectiveSelectValue}
+        onChange={campaignScope.setSelectedCampaignKey}
+        onResetToOpen={() => campaignScope.setSelectedCampaignKey("auto")}
+        selectedCampaignKey={campaignScope.selectedCampaignKey}
+        openCampaigns={campaignScope.openCampaigns}
+        archivedCampaigns={campaignScope.archivedCampaigns}
+        activeCampaignView={campaignScope.activeCampaignView}
+        totalRecordsCount={visible.length}
+        isNoOpenMode={campaignScope.isNoOpenMode}
       />
       <Card>
         <NoticeBox notice={notice} />
