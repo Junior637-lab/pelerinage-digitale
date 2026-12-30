@@ -200,6 +200,66 @@ export function AdminCampaignsPage() {
   const [status, setStatus] = useState<CampaignStatus>("brouillon");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [editingCampaign, setEditingCampaign] = useState<PilgrimageCampaign | null>(null);
+  const [editPel, setEditPel] = useState<PilgrimageKey>("POPENGUINE");
+  const [editTitle, setEditTitle] = useState("");
+  const [editDates, setEditDates] = useState("");
+  const [editDescription, setEditDescription] = useState("");
+  const [editError, setEditError] = useState("");
+
+  function handleNewCampaignPelChange(nextPel: PilgrimageKey) {
+    const previousDefault = PILGRIMAGES[pel].name;
+    setPel(nextPel);
+    if (
+      !title.trim()
+      || title.trim() === previousDefault
+      || title.trim() === "Pèlerinage de Popenguine"
+      || Object.values(PILGRIMAGES).some((p) => p.name === title.trim())
+    ) {
+      setTitle(PILGRIMAGES[nextPel].name);
+    }
+  }
+
+  function openEditCampaign(c: PilgrimageCampaign) {
+    setEditingCampaign(c);
+    setEditPel(c.pel);
+    setEditTitle(c.title);
+    setEditDates(c.important_dates || "");
+    setEditDescription(c.description || "");
+    setEditError("");
+  }
+
+  async function saveCampaignEdit(event: FormEvent) {
+    event.preventDefault();
+    if (!supabaseClient || !editingCampaign) return;
+    if (!editTitle.trim()) {
+      setEditError("Le nom de la campagne est obligatoire.");
+      return;
+    }
+    setBusy(true);
+    setNotice(null);
+    setEditError("");
+    try {
+      const { error } = await supabaseClient
+        .from("pilgrimage_campaigns")
+        .update({
+          pel: editPel,
+          title: editTitle.trim(),
+          important_dates: editDates.trim(),
+          description: editDescription.trim(),
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", editingCampaign.id);
+      if (error) throw error;
+      setEditingCampaign(null);
+      await reloadCampaigns();
+      setNotice({ kind: "ok", text: `Campagne « ${editTitle.trim()} » mise à jour (${PILGRIMAGES[editPel].shortName}).` });
+    } catch (err) {
+      setEditError(getSupabaseErrorMessage(err, "Mise à jour de la campagne impossible."));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function createCampaign(e: FormEvent) {
     e.preventDefault();
@@ -265,7 +325,7 @@ export function AdminCampaignsPage() {
         <form className="react-form" onSubmit={(e) => void createCampaign(e)}>
           <div className="react-form-row-3">
             <label>Pèlerinage
-              <select value={pel} onChange={(e) => setPel(e.target.value as PilgrimageKey)}>
+              <select value={pel} onChange={(e) => handleNewCampaignPelChange(e.target.value as PilgrimageKey)}>
                 {Object.values(PILGRIMAGES).map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}
               </select>
             </label>
@@ -308,6 +368,7 @@ export function AdminCampaignsPage() {
                 </div>
                 <div className="react-row-actions">
                   <span className="react-badge">{c.status.toUpperCase()}</span>
+                  <button className="btn sm sec" type="button" disabled={busy} onClick={() => openEditCampaign(c)}>Modifier</button>
                   {c.status !== "ouvert" && c.status !== "termine" && (
                     <button className="btn sm" disabled={busy} onClick={() => void changeStatus(c, "ouvert")}>Ouvrir</button>
                   )}
@@ -324,6 +385,51 @@ export function AdminCampaignsPage() {
           {!campaigns.length && <p className="mu">Aucune campagne créée.</p>}
         </div>
       </section>
+
+      {editingCampaign && (
+        <ModalCard
+          eyebrow="MODIFICATION DE CAMPAGNE"
+          title={editingCampaign.title}
+          busy={busy}
+          onClose={() => setEditingCampaign(null)}
+        >
+          <form className="react-form" onSubmit={(e) => void saveCampaignEdit(e)}>
+            {editError && <div className="react-notice error">{editError}</div>}
+            <label>
+              Type de pèlerinage
+              <select value={editPel} onChange={(e) => setEditPel(e.target.value as PilgrimageKey)}>
+                {Object.values(PILGRIMAGES).map((p) => (
+                  <option key={p.code} value={p.code}>{p.name}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Nom de la campagne *
+              <input required value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
+            </label>
+            <label>
+              Dates importantes
+              <input
+                value={editDates}
+                onChange={(e) => setEditDates(e.target.value)}
+                placeholder="Ex : Départ 22 mai · Retour 25 mai"
+              />
+            </label>
+            <label>
+              Description / thème (affiché sur le badge)
+              <textarea rows={2} value={editDescription} onChange={(e) => setEditDescription(e.target.value)} />
+            </label>
+            <div className="react-row-actions">
+              <button type="submit" className="btn" disabled={busy}>
+                {busy ? "Enregistrement…" : "Enregistrer"}
+              </button>
+              <button type="button" className="btn sec" disabled={busy} onClick={() => setEditingCampaign(null)}>
+                Annuler
+              </button>
+            </div>
+          </form>
+        </ModalCard>
+      )}
     </div>
   );
 }

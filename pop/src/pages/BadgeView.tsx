@@ -3,6 +3,8 @@ import {
   PARISHES,
   PILGRIMAGES,
   editionNumber,
+  formatBadgeReference,
+  resolvePilgrimageKey,
   type PilgrimageCampaign,
   type PilgrimageKey,
   type PilgrimRecord,
@@ -67,11 +69,19 @@ function findCampaignForRecord(
   return campaigns.find((c) => c.pel === record.pel && c.edition_year === record.ed);
 }
 
+function hexToRgb(hex: string): [number, number, number] {
+  const clean = hex.replace("#", "");
+  if (clean.length !== 6) return [29, 79, 159];
+  const value = parseInt(clean, 16);
+  return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
+}
+
 function getBadgeDatesAndTheme(
   record: PilgrimRecord,
+  effectivePel: PilgrimageKey,
   campaign?: PilgrimageCampaign,
 ): { dates: string; theme: string } {
-  const header = BADGE_HEADERS[record.pel] || BADGE_HEADERS.POPENGUINE;
+  const header = BADGE_HEADERS[effectivePel] || BADGE_HEADERS.POPENGUINE;
   const dates = campaign?.important_dates?.trim() || `${header.defaultDates} ${record.ed}`;
   const theme = campaign?.description?.trim()
     ? campaign.description.trim().slice(0, 72)
@@ -136,18 +146,29 @@ export function PilgrimBadge({
   record: PilgrimRecord;
   campaign?: PilgrimageCampaign;
 }) {
-  const header = BADGE_HEADERS[record.pel] || BADGE_HEADERS.POPENGUINE;
-  const edNo = editionNumber(record.pel, record.ed);
-  const { dates, theme } = getBadgeDatesAndTheme(record, campaign);
+  const effectivePel = resolvePilgrimageKey(record.pel, campaign?.title);
+  const pelConfig = PILGRIMAGES[effectivePel] || PILGRIMAGES.POPENGUINE;
+  const header = BADGE_HEADERS[effectivePel] || BADGE_HEADERS.POPENGUINE;
+  const edNo = editionNumber(effectivePel, record.ed);
+  const { dates, theme } = getBadgeDatesAndTheme(record, effectivePel, campaign);
   const diocese = getDioceseLabel(record);
   const parish = getParishLabel(record);
   const parishWithCeb = record.ceb ? `${parish} · ${record.ceb}` : parish;
+  const displayCode = formatBadgeReference(record.code, effectivePel);
 
   return (
-    <article className="bg react-badge-preview" aria-label={`Badge pèlerin ${record.prenom} ${record.nom}`}>
+    <article
+      className="bg react-badge-preview"
+      aria-label={`Badge pèlerin ${record.prenom} ${record.nom}`}
+      style={{
+        ["--badge-primary" as string]: pelConfig.hex,
+        ["--badge-accent" as string]: pelConfig.accent,
+      }}
+    >
       <div className="bh">
         <div className="t1">
           <span className="pill">{edNo ? `${edNo}e ÉDITION` : `ÉDITION ${record.ed}`}</span>
+          <span className="react-badge-code-tag">{pelConfig.shortName.toUpperCase()}</span>
         </div>
         <div className="t2">
           <div>
@@ -159,7 +180,7 @@ export function PilgrimBadge({
       </div>
 
       <div className="bhero">
-        <img src={logoUrl} alt={`Logo ${PILGRIMAGES[record.pel].shortName}`} />
+        <img src={logoUrl} alt={`Logo ${pelConfig.shortName}`} />
         <div className="hx">
           <b>{dates}</b>
           {theme && <p>« {theme} »</p>}
@@ -176,24 +197,22 @@ export function PilgrimBadge({
       <div className="bst" aria-hidden="true">
         <i />
         <i />
-        <i />
-        <i />
       </div>
 
       <div className="bf">
-        <div className="fd" style={{ ["--k" as string]: "#8e1f8e" }}>
+        <div className="fd">
           <small>PRÉNOM(S)</small>
           <b>{record.prenom || "—"}</b>
         </div>
-        <div className="fd" style={{ ["--k" as string]: "#1e9bd7" }}>
+        <div className="fd">
           <small>NOM</small>
           <b>{record.nom || "—"}</b>
         </div>
-        <div className="fd" style={{ ["--k" as string]: "#3aa935" }}>
+        <div className="fd">
           <small>DIOCÈSE</small>
           <b className="s">{diocese}</b>
         </div>
-        <div className="fd" style={{ ["--k" as string]: "#e0a800" }}>
+        <div className="fd">
           <small>PAROISSE{record.ceb ? " · CEB" : ""}</small>
           <b className="s">{parishWithCeb}</b>
         </div>
@@ -201,7 +220,7 @@ export function PilgrimBadge({
 
       <div className="bfo">
         <b>PÈLERIN</b>
-        <span>N° {record.code}</span>
+        <span>N° {displayCode}</span>
       </div>
     </article>
   );
@@ -219,57 +238,71 @@ async function drawOfficialBadgePdf(
 ) {
   const w = 100;
   const hh = 120;
-  const header = BADGE_HEADERS[record.pel] || BADGE_HEADERS.POPENGUINE;
-  const edNo = editionNumber(record.pel, record.ed);
-  const { dates, theme } = getBadgeDatesAndTheme(record, campaign);
+  const effectivePel = resolvePilgrimageKey(record.pel, campaign?.title);
+  const pelConfig = PILGRIMAGES[effectivePel] || PILGRIMAGES.POPENGUINE;
+  const header = BADGE_HEADERS[effectivePel] || BADGE_HEADERS.POPENGUINE;
+  const edNo = editionNumber(effectivePel, record.ed);
+  const { dates, theme } = getBadgeDatesAndTheme(record, effectivePel, campaign);
   const diocese = getDioceseLabel(record);
   const parish = getParishLabel(record);
   const parishWithCeb = record.ceb ? `${parish} - ${record.ceb}` : parish;
+  const displayCode = formatBadgeReference(record.code, effectivePel);
 
-  const PU: [number, number, number] = [142, 31, 142];
-  const BL: [number, number, number] = [30, 155, 215];
-  const GR: [number, number, number] = [58, 169, 53];
-  const YE: [number, number, number] = [224, 168, 0];
-  const RD: [number, number, number] = [227, 6, 19];
-  const STRIPE: Array<[number, number, number]> = [PU, BL, GR, RD];
+  const PRIMARY = hexToRgb(pelConfig.hex);
+  const ACCENT = hexToRgb(pelConfig.accent);
+  const DARK: [number, number, number] = [15, 31, 58];
+  const MUTED: [number, number, number] = [91, 107, 122];
 
   // Outer card
   doc.setFillColor(255, 255, 255);
-  doc.setDrawColor(190, 200, 210);
-  doc.setLineWidth(0.3);
+  doc.setDrawColor(203, 213, 225);
+  doc.setLineWidth(0.35);
   doc.roundedRect(x, y, w, hh, 4, 4, "FD");
 
   // Edition pill
-  doc.setFillColor(...BL);
-  doc.roundedRect(x + 6, y + 4, 34, 6, 3, 3, "F");
+  doc.setFillColor(...PRIMARY);
+  doc.roundedRect(x + 6, y + 4.2, 34, 6, 3, 3, "F");
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(8.2);
+  doc.setFontSize(7.8);
   doc.setTextColor(255, 255, 255);
   doc.text(sanitizePdfText(edNo ? `${edNo}e ÉDITION` : `ÉDITION ${record.ed}`), x + 23, y + 8.1, { align: "center" });
 
+  // Pilgrimage short tag on the right
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(7.2);
+  doc.setTextColor(...PRIMARY);
+  doc.text(sanitizePdfText(pelConfig.shortName.toUpperCase()), x + w - 6, y + 8.1, { align: "right" });
+
   // Title & year
-  doc.setTextColor(...PU);
-  doc.setFontSize(6.5);
+  doc.setTextColor(...DARK);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(6.4);
   doc.text(sanitizePdfText(header.b1), x + 6, y + 14.5);
 
-  doc.setTextColor(...BL);
-  doc.setFontSize(17.5);
-  doc.text(sanitizePdfText(header.b2), x + 6, y + 22.3);
+  doc.setTextColor(...PRIMARY);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(17);
+  doc.text(sanitizePdfText(header.b2), x + 6, y + 22.1);
 
-  doc.setTextColor(...YE);
+  doc.setTextColor(...ACCENT);
   doc.setFont("helvetica", "bolditalic");
-  doc.setFontSize(22.5);
-  doc.text(String(record.ed), x + w - 6, y + 22.3, { align: "right" });
+  doc.setFontSize(22);
+  doc.text(String(record.ed), x + w - 6, y + 22.1, { align: "right" });
 
-  // Hero band
-  doc.setFillColor(251, 246, 226);
-  doc.rect(x + 0.15, y + 25, w - 0.3, 38, "F");
+  // Hero band (soft tint derived from primary color)
+  const heroBg: [number, number, number] = [
+    Math.round(PRIMARY[0] * 0.09 + 255 * 0.91),
+    Math.round(PRIMARY[1] * 0.09 + 255 * 0.91),
+    Math.round(PRIMARY[2] * 0.09 + 255 * 0.91),
+  ];
+  doc.setFillColor(...heroBg);
+  doc.rect(x + 0.2, y + 25, w - 0.4, 38, "F");
 
-  const lh = 28;
-  const lw = Math.min(28, lh * LOGO_ASPECT_RATIO);
+  const lh = 26;
+  const lw = Math.min(26, lh * LOGO_ASPECT_RATIO);
   if (logoDataUrl) {
     try {
-      doc.addImage(logoDataUrl, "PNG", x + 5, y + 30, lw, lh);
+      doc.addImage(logoDataUrl, "PNG", x + 5, y + 31, lw, lh);
     } catch {
       // ignore logo render issue
     }
@@ -278,92 +311,97 @@ async function drawOfficialBadgePdf(
   const photoDataUrl = await getPhotoJpegDataUrl(record.photo);
   const photoW = 22;
   const photoH = 28;
+  const photoX = x + w - 5 - photoW;
+  const photoY = y + 30;
   if (photoDataUrl) {
     try {
-      doc.addImage(photoDataUrl, "JPEG", x + w - 5 - photoW, y + 30, photoW, photoH);
-      doc.setDrawColor(190, 200, 210);
-      doc.setLineWidth(0.3);
-      doc.rect(x + w - 5 - photoW, y + 30, photoW, photoH);
+      doc.addImage(photoDataUrl, "JPEG", photoX, photoY, photoW, photoH);
+      doc.setDrawColor(...PRIMARY);
+      doc.setLineWidth(0.5);
+      doc.rect(photoX, photoY, photoW, photoH);
     } catch {
-      doc.setDrawColor(180, 190, 200);
-      doc.setLineWidth(0.3);
-      doc.rect(x + w - 5 - photoW, y + 30, photoW, photoH);
-      doc.setFont("helvetica", "normal");
+      doc.setDrawColor(148, 163, 184);
+      doc.setLineWidth(0.35);
+      doc.rect(photoX, photoY, photoW, photoH);
+      doc.setFont("helvetica", "bold");
       doc.setFontSize(6);
-      doc.setTextColor(110, 120, 130);
-      doc.text("PHOTO", x + w - 5 - photoW / 2, y + 45, { align: "center" });
+      doc.setTextColor(...MUTED);
+      doc.text("PHOTO", photoX + photoW / 2, photoY + photoH / 2 + 1.5, { align: "center" });
     }
   } else {
-    doc.setDrawColor(180, 190, 200);
-    doc.setLineWidth(0.3);
-    doc.rect(x + w - 5 - photoW, y + 30, photoW, photoH);
-    doc.setFont("helvetica", "normal");
+    doc.setDrawColor(148, 163, 184);
+    doc.setLineWidth(0.35);
+    doc.rect(photoX, photoY, photoW, photoH);
+    doc.setFont("helvetica", "bold");
     doc.setFontSize(6);
-    doc.setTextColor(110, 120, 130);
-    doc.text("PHOTO", x + w - 5 - photoW / 2, y + 45, { align: "center" });
+    doc.setTextColor(...MUTED);
+    doc.text("PHOTO", photoX + photoW / 2, photoY + photoH / 2 + 1.5, { align: "center" });
   }
 
   // Dates & theme centered between logo and photo
   const centerStart = x + 5 + lw + 2;
-  const centerEnd = x + w - 5 - photoW - 2;
+  const centerEnd = photoX - 2;
   const maxWidth = Math.max(18, centerEnd - centerStart);
   const cx = (centerStart + centerEnd) / 2;
 
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(9.5);
-  doc.setTextColor(...PU);
-  const dateLines = doc.splitTextToSize(sanitizePdfText(dates), maxWidth) as string[];
+  doc.setFontSize(9.2);
+  doc.setTextColor(...DARK);
+  const dateLines = (doc.splitTextToSize(sanitizePdfText(dates), maxWidth) as string[]).slice(0, 3);
   doc.setFont("helvetica", "italic");
-  doc.setFontSize(7);
+  doc.setFontSize(6.8);
   const themeLines = theme
     ? (doc.splitTextToSize(sanitizePdfText(`"${theme}"`), maxWidth) as string[]).slice(0, 3)
     : [];
 
-  let yy = y + 44 - (dateLines.length * 4.4 + themeLines.length * 3.2) / 2 + 2.8;
+  let yy = y + 44 - (dateLines.length * 4.2 + themeLines.length * 3.1) / 2 + 2.6;
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(9.5);
-  doc.setTextColor(...PU);
-  doc.text(dateLines.slice(0, 3), cx, yy, { align: "center" });
-  yy += Math.min(3, dateLines.length) * 4.4 + 1.5;
+  doc.setFontSize(9.2);
+  doc.setTextColor(...PRIMARY);
+  doc.text(dateLines, cx, yy, { align: "center" });
+  yy += dateLines.length * 4.2 + 1.4;
   if (themeLines.length) {
     doc.setFont("helvetica", "italic");
-    doc.setFontSize(6.8);
-    doc.setTextColor(74, 85, 96);
+    doc.setFontSize(6.6);
+    doc.setTextColor(71, 85, 105);
     doc.text(themeLines, cx, yy, { align: "center" });
   }
 
-  // 4-color stripe
-  STRIPE.forEach((col, k) => {
-    doc.setFillColor(...col);
-    doc.rect(x + (k * w) / 4, y + 63, w / 4, 2.2, "F");
-  });
+  // 2-color pilgrimage stripe
+  doc.setFillColor(...PRIMARY);
+  doc.rect(x + 0.2, y + 63, (w - 0.4) * 0.65, 2.2, "F");
+  doc.setFillColor(...ACCENT);
+  doc.rect(x + 0.2 + (w - 0.4) * 0.65, y + 63, (w - 0.4) * 0.35, 2.2, "F");
 
   // Fields
   const fields: Array<[string, string, [number, number, number]]> = [
-    ["PRÉNOM(S)", record.prenom || "-", PU],
-    ["NOM", record.nom || "-", BL],
-    ["DIOCÈSE", diocese, GR],
-    [record.ceb ? "PAROISSE / CEB" : "PAROISSE", parishWithCeb, YE],
+    ["PRÉNOM(S)", record.prenom || "-", PRIMARY],
+    ["NOM", record.nom || "-", DARK],
+    ["DIOCÈSE", diocese, PRIMARY],
+    [record.ceb ? "PAROISSE / CEB" : "PAROISSE", parishWithCeb, ACCENT],
   ];
 
   fields.forEach(([label, value, color], k) => {
     const y2 = y + 67.5 + k * 9.8;
-    doc.setFillColor(243, 246, 249);
-    doc.roundedRect(x + 6, y2, w - 12, 9.2, 1.5, 1.5, "F");
+    doc.setFillColor(244, 247, 251);
+    doc.setDrawColor(226, 232, 240);
+    doc.setLineWidth(0.2);
+    doc.roundedRect(x + 6, y2, w - 12, 9.2, 1.5, 1.5, "FD");
     doc.setFillColor(...color);
-    doc.rect(x + 6, y2, 1.4, 9.2, "F");
+    doc.rect(x + 6, y2, 1.5, 9.2, "F");
 
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(5.5);
-    doc.setTextColor(91, 107, 122);
-    doc.text(sanitizePdfText(label), x + 10, y2 + 3);
+    doc.setFontSize(5.4);
+    doc.setTextColor(...MUTED);
+    doc.text(sanitizePdfText(label), x + 10, y2 + 3.1);
 
-    let fs = 10.5;
+    let fs = 10;
     let txt = sanitizePdfText(value);
+    doc.setFont("helvetica", "bold");
     doc.setFontSize(fs);
-    doc.setTextColor(20, 32, 43);
-    while (doc.getTextWidth(txt) > w - 22 && fs > 5.5) {
-      fs -= 0.5;
+    doc.setTextColor(...DARK);
+    while (doc.getTextWidth(txt) > w - 22 && fs > 5.8) {
+      fs -= 0.4;
       doc.setFontSize(fs);
     }
     while (doc.getTextWidth(txt) > w - 22 && txt.length > 6) {
@@ -372,22 +410,24 @@ async function drawOfficialBadgePdf(
     doc.text(txt, x + 10, y2 + 7.4);
   });
 
-  // Green footer
-  doc.setFillColor(...GR);
+  // Pilgrimage-colored footer
+  doc.setFillColor(...PRIMARY);
   doc.roundedRect(x, y + hh - 16, w, 16, 4, 4, "F");
   doc.setFillColor(255, 255, 255);
   doc.rect(x + 0.2, y + hh - 16, w - 0.4, 4, "F");
-  doc.setFillColor(...GR);
-  doc.rect(x + 0.2, y + hh - 12, w - 0.4, 11.8, "F");
+  doc.setFillColor(...PRIMARY);
+  doc.rect(x + 0.2, y + hh - 12.2, w - 0.4, 12, "F");
+  doc.setFillColor(...ACCENT);
+  doc.rect(x + 0.2, y + hh - 12.4, w - 0.4, 0.9, "F");
 
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(14.5);
+  doc.setFontSize(13.5);
   doc.setTextColor(255, 255, 255);
   doc.text(sanitizePdfText("PÈLERIN"), x + 7, y + hh - 4.3);
 
   doc.setFont("courier", "bold");
   doc.setFontSize(8.2);
-  doc.text(sanitizePdfText(`N° ${record.code}`), x + w - 6, y + hh - 4.5, { align: "right" });
+  doc.text(sanitizePdfText(`N° ${displayCode}`), x + w - 6, y + hh - 4.5, { align: "right" });
 }
 
 export async function downloadSingleBadgePdf(
@@ -397,7 +437,8 @@ export async function downloadSingleBadgePdf(
   const [{ jsPDF }, logoDataUrl] = await Promise.all([import("jspdf"), getLogoPngDataUrl()]);
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: [100, 120] });
   await drawOfficialBadgePdf(doc, record, 0, 0, campaign, logoDataUrl);
-  doc.save(`badge-${record.code}.pdf`);
+  const effectivePel = resolvePilgrimageKey(record.pel, campaign?.title);
+  doc.save(`badge-${formatBadgeReference(record.code, effectivePel)}.pdf`);
 }
 
 async function buildBadgesBatchDocument(

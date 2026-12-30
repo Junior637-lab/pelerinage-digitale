@@ -6,6 +6,7 @@ import {
   PARISHES,
   PILGRIMAGES,
   calculateAge,
+  formatBadgeReference,
   formatMoney,
   formatPhone,
   isValidSenegalPhone,
@@ -1903,6 +1904,8 @@ export function PelerinBadgePage() {
             const parishName = PARISHES.find((p) => p.id === record.par)?.name || `Paroisse #${record.par}`;
             const campaign = campaigns.find((c) => c.id === record.campaignId)
               || campaigns.find((c) => c.pel === record.pel && c.edition_year === record.ed);
+            const effectivePel = resolvePilgrimageKey(record.pel, campaign?.title);
+            const displayCode = formatBadgeReference(record.code, effectivePel);
             return (
               <section className="react-card" key={record.code}>
                 <div className="react-badge-pelerin-grid" style={{ alignItems: "center" }}>
@@ -1913,7 +1916,7 @@ export function PelerinBadgePage() {
                     <div>
                       <span className="react-badge">{canonicalPilgrimStatus(record.statut)}</span>
                       <h2 style={{ margin: "0.5rem 0 0.25rem" }}>{record.prenom} {record.nom}</h2>
-                      <p className="mu"><b>Code :</b> {record.code} · <b>Pèlerinage :</b> {PILGRIMAGES[record.pel]?.shortName} {record.ed}</p>
+                      <p className="mu"><b>Code :</b> {displayCode} · <b>Pèlerinage :</b> {PILGRIMAGES[effectivePel]?.shortName} {record.ed}</p>
                       <p className="mu"><b>Paroisse :</b> {parishName} · <b>CEB :</b> {record.ceb || "—"} · <b>Transport :</b> {record.transport === "bateau" ? "Bateau" : "Bus"}</p>
                     </div>
                     <p className="mu">
