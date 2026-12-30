@@ -8,7 +8,7 @@ import {
   useLocation,
   useNavigate,
 } from "react-router-dom";
-import { PILGRIMAGES, type PilgrimageKey, type UserRole } from "./domain";
+import { PILGRIMAGES, resolvePilgrimageKey, type PilgrimageKey, type UserRole } from "./domain";
 import { AppProvider, useApp } from "./AppContext";
 import { readTheme, writeTheme } from "./storage";
 import logoUrl from "../assets/logo.png";
@@ -132,7 +132,9 @@ function AppLayout() {
     const resolvedPel: PilgrimageKey =
       queryPel && Object.prototype.hasOwnProperty.call(PILGRIMAGES, queryPel)
         ? (queryPel as PilgrimageKey)
-        : (activeCampaign?.pel || publishedEdition?.pel || "POPENGUINE");
+        : (activeCampaign
+          ? resolvePilgrimageKey(activeCampaign.pel, activeCampaign.title)
+          : (publishedEdition?.pel || "POPENGUINE"));
     applyPilgrimageTheme(resolvedPel, effectiveTheme);
   }, [location.search, activeCampaign?.pel, publishedEdition?.pel, effectiveTheme]);
 

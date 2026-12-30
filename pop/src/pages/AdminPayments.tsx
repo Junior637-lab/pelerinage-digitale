@@ -197,7 +197,7 @@ export function AdminPaymentsPage() {
       doc.text(`Montant : ${formatMoney(payment.montant)}`, 14, 106);
       doc.setFont("helvetica", "normal");
       doc.setFontSize(9);
-      doc.text(payment.rev ? "Contre-passation du recu original." : "Document officiel — Pelerinage de Popenguine.", 14, 118);
+      doc.text(payment.rev ? "Contre-passation du recu original." : `Document officiel — ${PILGRIMAGES[record.pel]?.shortName || "Pelerinage"}.`, 14, 118);
       doc.save(`${payment.rev ? "contrepassation" : "recu"}-${reference}.pdf`);
     } catch (error) {
       setNotice({ kind: "error", text: error instanceof Error ? `Création du reçu impossible : ${error.message}` : "Création du reçu impossible." });
@@ -461,7 +461,7 @@ export function AdminPaymentsPage() {
       const doc = new jsPDF();
       doc.setFont("helvetica", "bold");
       doc.setFontSize(16);
-      doc.text("Cloture de caisse — Pelerinage de Popenguine", 14, 18);
+      doc.text("Cloture de caisse — Plateforme des Pelerinages", 14, 18);
       doc.setFont("helvetica", "normal");
       doc.setFontSize(10);
       doc.text(`Date : ${closeDate}`, 14, 27);

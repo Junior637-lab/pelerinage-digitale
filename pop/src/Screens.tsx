@@ -9,6 +9,7 @@ import {
   normalizePhone,
   PARISHES,
   PILGRIMAGES,
+  resolvePilgrimageKey,
   type AccountProfile,
   type CebRecord,
   type LocalMeta,
@@ -163,7 +164,9 @@ function loginDestination(state: unknown, user: AccountProfile): string {
 export function HomePage() {
   const navigate = useNavigate();
   const { publishedEdition, activeCampaign, user } = useApp();
-  const currentPel = activeCampaign?.pel || publishedEdition?.pel;
+  const currentPel = activeCampaign
+    ? resolvePilgrimageKey(activeCampaign.pel, activeCampaign.title)
+    : publishedEdition?.pel;
   const currentEd = activeCampaign?.edition_year || publishedEdition?.ed;
   const item = currentPel ? PILGRIMAGES[currentPel] : null;
   return (
@@ -188,7 +191,7 @@ export function HomePage() {
           <div>
             <span className="react-eyebrow">PÈLERINAGE À L’AFFICHE</span>
             <h2>{activeCampaign ? activeCampaign.title : item ? item.name : "Aucun pèlerinage ouvert"}</h2>
-            <p className="mu">{activeCampaign ? `${item?.place || "Popenguine"} · édition ${currentEd} · Inscriptions ouvertes` : item ? `${item.place} · édition ${currentEd}` : "L’administrateur doit d’abord ouvrir une campagne pour autoriser les inscriptions."}</p>
+            <p className="mu">{activeCampaign ? `${item?.place || activeCampaign.title} · édition ${currentEd} · Inscriptions ouvertes` : item ? `${item.place} · édition ${currentEd}` : "L’administrateur doit d’abord ouvrir une campagne pour autoriser les inscriptions."}</p>
           </div>
           <button className="btn" onClick={() => navigate(user?.role === "pelerin" ? "/pelerin/inscription" : "/inscription")}>Préparer mon inscription</button>
         </Card>

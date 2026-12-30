@@ -1410,7 +1410,7 @@ export function AdminGlobalPilgrimsPage() {
 
         <div className="react-toolbar">
           <button className="btn sm" type="button" onClick={() => void exportPilgrimsExcel(filtered, "export-global-pelerins", "Global")}>Export Excel (.xlsx)</button>
-          <button className="btn sm sec" type="button" onClick={() => void exportPilgrimsPdf(filtered, "Liste globale des pèlerins — Popenguine", "export-global-pelerins")}>Export PDF</button>
+          <button className="btn sm sec" type="button" onClick={() => void exportPilgrimsPdf(filtered, "Liste globale des pèlerins", "export-global-pelerins")}>Export PDF</button>
           <button className="btn sm sec" type="button" onClick={() => exportPilgrimsCsv(filtered, "export-global-pelerins")}>Export CSV</button>
           <span className="mu react-toolbar-count">{filtered.length} dossier(s) au total</span>
         </div>
