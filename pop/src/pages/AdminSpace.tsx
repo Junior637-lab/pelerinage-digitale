@@ -316,7 +316,6 @@ export function AdminCampaignsPage() {
   const [tarTransport, setTarTransport] = useState("5000");
   const [tarHeb, setTarHeb] = useState("0");
   const [tarRepas, setTarRepas] = useState("0");
-  const [status, setStatus] = useState<CampaignStatus>("brouillon");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [editingCampaign, setEditingCampaign] = useState<PilgrimageCampaign | null>(null);
@@ -398,12 +397,12 @@ export function AdminCampaignsPage() {
         tar_transport: Number(tarTransport) || 0,
         tar_hebergement: Number(tarHeb) || 0,
         tar_repas: Number(tarRepas) || 0,
-        status,
+        status: "ouvert",
         created_by: user.id,
       });
       if (error) throw error;
       await reloadCampaigns();
-      setNotice({ kind: "ok", text: `Campagne « ${title} » créée avec le statut ${status}.` });
+      setNotice({ kind: "ok", text: `Campagne « ${title.trim()} » créée et ouverte aux inscriptions.` });
     } catch (err) {
       setNotice({ kind: "error", text: getSupabaseErrorMessage(err, "Création de la campagne impossible.") });
     } finally {
@@ -442,20 +441,13 @@ export function AdminCampaignsPage() {
       <section className="react-card">
         <h2>Nouvelle campagne de pèlerinage</h2>
         <form className="react-form" onSubmit={(e) => void createCampaign(e)}>
-          <div className="react-form-row-3">
+          <div className="react-form-row">
             <label>Pèlerinage
               <select value={pel} onChange={(e) => handleNewCampaignPelChange(e.target.value as PilgrimageKey)}>
                 {Object.values(PILGRIMAGES).map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}
               </select>
             </label>
             <label>Année d’édition<input type="number" min="2020" max="2099" required value={year} onChange={(e) => setYear(e.target.value)} /></label>
-            <label>Statut initial
-              <select value={status} onChange={(e) => setStatus(e.target.value as CampaignStatus)}>
-                <option value="brouillon">Brouillon (non visible)</option>
-                <option value="ouvert">Ouvert (inscriptions actives)</option>
-                <option value="ferme">Fermé</option>
-              </select>
-            </label>
           </div>
           <label>Nom de la campagne *<input required value={title} onChange={(e) => setTitle(e.target.value)} /></label>
           <label>Description<textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
