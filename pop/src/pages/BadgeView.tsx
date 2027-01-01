@@ -296,7 +296,7 @@ async function drawOfficialBadgePdf(
     Math.round(PRIMARY[2] * 0.09 + 255 * 0.91),
   ];
   doc.setFillColor(...heroBg);
-  doc.rect(x + 0.2, y + 25, w - 0.4, 38, "F");
+  doc.rect(x + 0.2, y + 25, w - 0.4, 36, "F");
 
   const lh = 26;
   const lw = Math.min(26, lh * LOGO_ASPECT_RATIO);
@@ -368,12 +368,13 @@ async function drawOfficialBadgePdf(
   }
 
   // 2-color pilgrimage stripe
+  const stripeY = y + 61;
   doc.setFillColor(...PRIMARY);
-  doc.rect(x + 0.2, y + 63, (w - 0.4) * 0.65, 2.2, "F");
+  doc.rect(x + 0.15, stripeY, (w - 0.3) * 0.65, 2.2, "F");
   doc.setFillColor(...ACCENT);
-  doc.rect(x + 0.2 + (w - 0.4) * 0.65, y + 63, (w - 0.4) * 0.35, 2.2, "F");
+  doc.rect(x + 0.15 + (w - 0.3) * 0.65, stripeY, (w - 0.3) * 0.35, 2.2, "F");
 
-  // Fields
+  // Fields (4 evenly spaced cards with clean clearance above footer)
   const fields: Array<[string, string, [number, number, number]]> = [
     ["PRÉNOM(S)", record.prenom || "-", PRIMARY],
     ["NOM", record.nom || "-", DARK],
@@ -381,53 +382,68 @@ async function drawOfficialBadgePdf(
     [record.ceb ? "PAROISSE / CEB" : "PAROISSE", parishWithCeb, ACCENT],
   ];
 
+  const footerH = 14;
+  const footerY = y + hh - footerH;
+  const fieldX = x + 6;
+  const fieldW = w - 12;
+  const boxH = 8.2;
+  const boxGap = 1.5;
+  const startY = y + 65.8;
+
   fields.forEach(([label, value, color], k) => {
-    const y2 = y + 67.5 + k * 9.8;
+    const y2 = startY + k * (boxH + boxGap);
     doc.setFillColor(244, 247, 251);
-    doc.setDrawColor(226, 232, 240);
-    doc.setLineWidth(0.2);
-    doc.roundedRect(x + 6, y2, w - 12, 9.2, 1.5, 1.5, "FD");
+    doc.setDrawColor(222, 229, 238);
+    doc.setLineWidth(0.22);
+    doc.roundedRect(fieldX, y2, fieldW, boxH, 1.4, 1.4, "FD");
+
+    // Clean vertical accent bar inset inside the rounded card
     doc.setFillColor(...color);
-    doc.rect(x + 6, y2, 1.5, 9.2, "F");
+    doc.roundedRect(fieldX + 1.4, y2 + 1.1, 1.2, boxH - 2.2, 0.4, 0.4, "F");
+
+    const textX = fieldX + 4.4;
+    const maxTextW = fieldW - 6.4;
 
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(5.4);
+    doc.setFontSize(5.1);
     doc.setTextColor(...MUTED);
-    doc.text(sanitizePdfText(label), x + 10, y2 + 3.1);
+    doc.text(sanitizePdfText(label), textX, y2 + 2.8);
 
-    let fs = 10;
+    let fs = 9.4;
     let txt = sanitizePdfText(value);
     doc.setFont("helvetica", "bold");
     doc.setFontSize(fs);
     doc.setTextColor(...DARK);
-    while (doc.getTextWidth(txt) > w - 22 && fs > 5.8) {
-      fs -= 0.4;
+    while (doc.getTextWidth(txt) > maxTextW && fs > 5.8) {
+      fs -= 0.35;
       doc.setFontSize(fs);
     }
-    while (doc.getTextWidth(txt) > w - 22 && txt.length > 6) {
+    while (doc.getTextWidth(txt) > maxTextW && txt.length > 6) {
       txt = `${txt.slice(0, -4)}...`;
     }
-    doc.text(txt, x + 10, y2 + 7.4);
+    doc.text(txt, textX, y2 + 6.5);
   });
 
-  // Pilgrimage-colored footer
+  // Pilgrimage-colored footer (flush top, rounded bottom corners)
   doc.setFillColor(...PRIMARY);
-  doc.roundedRect(x, y + hh - 16, w, 16, 4, 4, "F");
-  doc.setFillColor(255, 255, 255);
-  doc.rect(x + 0.2, y + hh - 16, w - 0.4, 4, "F");
-  doc.setFillColor(...PRIMARY);
-  doc.rect(x + 0.2, y + hh - 12.2, w - 0.4, 12, "F");
+  doc.roundedRect(x, footerY, w, footerH, 4, 4, "F");
+  doc.rect(x, footerY, w, 5, "F");
   doc.setFillColor(...ACCENT);
-  doc.rect(x + 0.2, y + hh - 12.4, w - 0.4, 0.9, "F");
+  doc.rect(x, footerY, w, 1.0, "F");
 
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(13.5);
+  doc.setFontSize(13);
   doc.setTextColor(255, 255, 255);
-  doc.text(sanitizePdfText("PÈLERIN"), x + 7, y + hh - 4.3);
+  doc.text(sanitizePdfText("PÈLERIN"), x + 6.5, footerY + 9.2);
 
   doc.setFont("courier", "bold");
-  doc.setFontSize(8.2);
-  doc.text(sanitizePdfText(`N° ${displayCode}`), x + w - 6, y + hh - 4.5, { align: "right" });
+  doc.setFontSize(8);
+  doc.text(sanitizePdfText(`N° ${displayCode}`), x + w - 6.5, footerY + 8.9, { align: "right" });
+
+  // Outer border drawn last for crisp rounded corners
+  doc.setDrawColor(203, 213, 225);
+  doc.setLineWidth(0.35);
+  doc.roundedRect(x, y, w, hh, 4, 4, "S");
 }
 
 export async function downloadSingleBadgePdf(
